@@ -3,7 +3,7 @@ import {lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} fr
 import {isIPv4} from 'node:net';
 import {dirname} from 'node:path';
 
-function writePrivate(file,entries) {
+export function writePrivate(file,entries) {
   const temp=file+'.'+randomUUID()+'.tmp';
   try {
     mkdirSync(dirname(file),{recursive:true,mode:0o700});

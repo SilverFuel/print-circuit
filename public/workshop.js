@@ -1,7 +1,7 @@
 // The workshop is local to the owner's browser. Never mount it on a paired screen.
 (() => {
   'use strict';
-  const tabs = {plan:'Plan',rolls:'Filament',costs:'Costs',history:'History',standings:'Leaderboard',service:'Service'};
+  const tabs = {plan:'Plan',rolls:'Filament',costs:'Costs',history:'History',standings:'Leaderboard',service:'Service',connections:'Connections',backup:'Backup'};
   const pdf = (id,page) => 'https://csm.bblcdn.com/hub/'+id+'.pdf#page='+page;
   const manuals = {
     H2C:pdf('eff78da43720461787dc8bbe5fa0372d',158),
@@ -31,20 +31,78 @@
 
   let current,refresh,noticeTimer;
   const store=demo=>demo?'pc-sample-':'pc-shop-';
+  // Stock, an order and its outcome must change together, even at quota.
+  // Read legacy keys until their first successful write. High-frequency
+  // observations stay independent so polling never rewrites the inventory.
+  const linked=['planner','rolls','passports','calibrations','projects'];
+  const other=['costPresets','care','run-hours','service','availability','print-history','storeRegion'];
+  const portable=[...linked,...other];
+  function storage(sample){
+    const base=store(sample);
+    const active=()=>localStorage.getItem(base+'active')==='b'?base+'b-':base;
+    const data=(prefix,key)=>JSON.parse(localStorage.getItem(prefix+key));
+    function group(prefix){
+      const value=data(prefix,'production')??{};
+      if(typeof value!=='object'||Array.isArray(value))throw Error('Invalid Workshop data');
+      return value;
+    }
+    function get(prefix,key,rows){
+      if(linked.includes(key))return (rows||group(prefix))[key]??data(prefix,key);
+      return data(other.includes(key)?prefix:base,key);
+    }
+    function commit(changes,expected={}){
+      try{
+        const prefix=active(), rows=group(prefix);
+        if(!Object.keys(changes).every(k=>linked.includes(k)&&Array.isArray(changes[k])))return false;
+        for(const [key,value] of Object.entries(expected)){
+          if(!linked.includes(key))return false;
+          const current=get(prefix,key,rows)??(key==='rolls'&&sample?
+            window.CircuitSupplies.inventory({sample,read:(_,fallback)=>fallback}):[]);
+          if(JSON.stringify(current)!==JSON.stringify(value))return false;
+        }
+        localStorage.setItem(prefix+'production',JSON.stringify({...rows,...changes}));
+        return true;
+      }catch{return false;}
+    }
+    // Stage a complete replacement in the inactive slot. A failed validation,
+    // quota error or interrupted write leaves all current records readable.
+    function clear(prefix){
+      for(const key of ['production',...portable])localStorage.removeItem(prefix+key);
+    }
+    return {commit,read(key,fallback){
+      try{return get(active(),key)??fallback;}catch{return fallback;}
+    },write(key,value){
+      if(linked.includes(key))return commit({[key]:value});
+      try{localStorage.setItem((other.includes(key)?active():base)+key,JSON.stringify(value));return true;}
+      catch{return false;}
+    },exportData(){
+      const prefix=active(),rows=group(prefix),result={};
+      for(const key of portable)result[key]=get(prefix,key,rows);
+      if(sample&&!result.rolls)result.rolls=window.CircuitSupplies.inventory({sample,read:(_,f)=>f});
+      return result;
+    },replaceData(records){
+      const previous=active(), next=previous===base?base+'b-':base;
+      try{
+        clear(next);
+        const rows={};
+        for(const key of linked)if(Object.hasOwn(records,key))rows[key]=records[key];
+        localStorage.setItem(next+'production',JSON.stringify(rows));
+        for(const key of other)if(Object.hasOwn(records,key))localStorage.setItem(next+key,JSON.stringify(records[key]));
+        localStorage.setItem(base+'active',next===base?'a':'b');
+      }catch(error){
+        clear(next);
+        throw error;
+      }
+      try{clear(previous);}catch{ /* Inactive records are never read. */ }
+    }};
+  }
   function context(devices,sample,esc,message){
-    const prefix=store(sample);
-    return {devices,sample,esc,guides,message(text){
+    return {devices,sample,esc,guides,...storage(sample),message(text){
       const n=document.getElementById('shopNotice');
       if (!n) return message(text);
       n.textContent=text;
       clearTimeout(noticeTimer);
       noticeTimer=setTimeout(()=>n.textContent='',4500);
-    },read(key,fallback){
-      try{return JSON.parse(localStorage.getItem(prefix+key))??fallback;}
-      catch{return fallback;}
-    },write(key,data){
-      try{localStorage.setItem(prefix+key,JSON.stringify(data));return true;}
-      catch{return false;}
     }};
   }
   function show(tab,ctx,dialog,closeButton){
@@ -63,7 +121,8 @@
       dialog.querySelector('#workRoot').replaceWith(root);
       dialog.scrollTop=0;
       refresh=null;
-      const page=name==='plan'?window.CircuitPlanner:['rolls','costs'].includes(name)?window.CircuitSupplies:window.CircuitRecords;
+      const page=name==='plan'?window.CircuitPlanner:['rolls','costs'].includes(name)?window.CircuitSupplies:
+        ['connections','backup'].includes(name)?window.CircuitUtilities:window.CircuitRecords;
       if(!page){root.textContent='This tool could not load. Reopen Print Circuit from the extracted folder.';return;}
       refresh=page.mount(root,ctx,name);
       dialog.querySelector('.shopSupport').innerHTML=name==='rolls'?'':window.CircuitStore?.footer(ctx)||'';

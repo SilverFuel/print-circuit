@@ -18,6 +18,27 @@
   ];
   const inventory = ctx => ctx.read('rolls',ctx.sample ? sampleRolls : []);
   const label = r => [r.brand,r.material,r.location].filter(Boolean).join(' · ');
+  const reserved = (orders,id) => orders.length ? window.CircuitStock.reserved(orders,id) : 0;
+  function valid(r) {
+    return !!r && typeof r.id==='string' && /^[\w-]{1,128}$/.test(r.id) &&
+      ['brand','material','location'].every(k=>typeof r[k]==='string' && r[k].length<=60) &&
+      !!text(r.material) && typeof r.color==='string' && /^#[\da-f]{6}$/i.test(r.color) &&
+      ['grams','capacity','tare','low','price'].every(k=>Number.isFinite(r[k]) && number(r[k])!==null) &&
+      Number.isFinite(r.used) && r.used>=0 && r.capacity>0 && r.grams<=r.capacity &&
+      typeof r.tag==='string' && r.tag.length<=256 && typeof r.slot==='string' && r.slot.length<=512 &&
+      (r.paidIn===undefined || r.paidIn==='' || currencies.includes(r.paidIn));
+  }
+  function updateInventory(list,orders,original,next) {
+    const current=list.find(x=>x.id===(original||next).id);
+    if (JSON.stringify(current)!==JSON.stringify(original))
+      throw Error('This roll changed in another view. Cancel and reopen it to see the latest stock.');
+    if (!original) return [next,...list];
+    const held=reserved(orders,original.id);
+    if (held && (!next || material(next.material)!==material(original.material) ||
+        (next.grams<held && next.grams<original.grams)))
+      throw Error(held+' g reserved. Release or update the reservation in Plan first.');
+    return next?list.map(x=>x.id===original.id?next:x):list.filter(x=>x.id!==original.id);
+  }
 
   function match(rolls, key, slot) {
     if (!slot || slot.empty || slot.conflict) return null;
@@ -150,8 +171,9 @@
       warning.hidden=false;
       warning.scrollIntoView({block:'nearest'});
     };
-    function save(key,data) {
-      if (!ctx.write(key,data)) throw Error('Could not save in this browser. Check available storage.');
+    function save(key,data,expected) {
+      const ok=expected && ctx.commit?ctx.commit({[key]:data},expected):ctx.write(key,data);
+      if (!ok) throw Error('Could not save. Reopen this tab to check for changes and available storage.');
     }
     function view(html,click,send) {
       warning.hidden=true;
@@ -160,7 +182,7 @@
         const action=e.target.closest('[data-supply]')?.dataset.supply;
         if (!action) return;
         warning.hidden=true;
-        try { click(action); } catch (error) { warn(error); }
+        try { click(action,e.target); } catch (error) { warn(error); }
       };
       page.onsubmit=e=>{
         e.preventDefault();
@@ -170,7 +192,7 @@
     }
 
     function rolls(added) {
-      const all=inventory(ctx), places=targets(ctx);
+      const all=inventory(ctx), places=targets(ctx), orders=ctx.read('planner',[]);
       const low=all.filter(r=>r.grams<=r.low).length;
       const weight=round(all.reduce((sum,r)=>sum+r.grams,0)/1000);
       view(`<div class="sp-top"><h3>${all.length} roll${all.length===1?'':'s'} · ${weight} kg</h3>
@@ -178,30 +200,39 @@
         <input type="file" accept=".json,application/json" hidden>
         ${savingsPanel(all,esc,added)}
         <section class="sp-store" aria-label="Filament and Bambu store"></section>
-        <div class="sp-find"><input type="search" placeholder="Find brand, material or location" aria-label="Find rolls">
+        <div class="sp-find"><input type="search" placeholder="Find rolls or scan a code" aria-label="Find rolls">
           <label><input type="checkbox"> Low stock (${low})</label></div>
         <div class="sp-list">${all.map((r,i)=>{
           const where=places.find(t=>match(all,t.key,t.slot)?.id===r.id);
           const place=where?.name || (r.tag?'Waiting for matching tag':r.slot?'Slot unavailable':'Unassigned');
+          const held=reserved(orders,r.id);
           return `<article class="sp-row" style="--reel:${color(r.color)}">
             <i aria-hidden="true"></i><div><strong>${esc(r.brand)} ${esc(r.material)}</strong>
-            <small>${esc([r.location,place].filter(Boolean).join(' · '))}</small></div>
+            <small>${esc([r.location,place].filter(Boolean).join(' · '))}</small>
+            <small class="sp-code">${window.CircuitLabels.code(r.id)}</small>
+            ${held?`<small class="${held>r.grams?'sp-low':''}">${held} g reserved · ${held>r.grams?round(held-r.grams)+' g short':round(r.grams-held)+' g free'}</small>`:''}</div>
             <div class="sp-amount ${r.grams<=r.low?'sp-low':''}">${r.grams<=r.low?'Low · ':''}${r.grams} g
               <meter min="0" max="${r.capacity}" value="${r.grams}" aria-label="Remaining grams"></meter></div>
-            ${buttons(button('use-'+i,'Use / weigh'),button('edit-'+i,'Edit'))}</article>`;
+            ${buttons(button('label-'+i,'QR label'),button('use-'+i,'Use / weigh'),button('edit-'+i,'Edit'))}</article>`;
         }).join('')}</div><p class="sp-empty">${all.length?'No matching rolls.':'Add a roll or choose a Spoolman JSON export to get started.'}</p>
-        <p>Stock changes only when you update it here. Assign a roll in Edit to label an AMS slot on this board.</p>`,a=>{
+        <p>Stock changes when you update it here or record usage in Plan. Assign a roll in Edit to label an AMS slot on this board.</p>`,a=>{
         if (a==='add') return edit({...blank(),id:crypto.randomUUID()},true);
         if (a==='import') return page.querySelector('[type=file]').click();
         const [mode,i]=a.split('-');
+        if (mode==='label') return showLabel(all[i]);
         if (mode==='edit') edit(all[i],false); else usage(all[i]);
       });
       window.CircuitStore?.mount(page.querySelector('.sp-store'),ctx);
       const list=page.querySelector('.sp-list'),check=page.querySelector('[type=checkbox]'),search=page.querySelector('[type=search]');
       function filter(){
         let count=0;
+        const needle=search.value.trim().toLowerCase();
+        const byCode=/^pc-[a-z0-9]{10}$/.test(needle);
+        if (byCode && document.activeElement===search) check.checked=false;
         Array.from(list.children).forEach((el,i)=>{
-          el.hidden=(check.checked && all[i].grams>all[i].low) || !el.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
+          const match=byCode?window.CircuitLabels.code(all[i].id).toLowerCase()===needle:
+            el.textContent.toLowerCase().includes(needle);
+          el.hidden=(check.checked && all[i].grams>all[i].low) || !match;
           if (!el.hidden) count++;
         });
         page.querySelector('.sp-empty').hidden=!!count;
@@ -215,20 +246,36 @@
         file.value='';
         try {
           if (f.size>5000000) throw Error('Choose a JSON file under 5 MB.');
-          const result=importSpools(JSON.parse(await f.text()),inventory(ctx));
+          const data=JSON.parse(await f.text()), current=inventory(ctx);
+          const result=importSpools(data,current);
           if (!box.isConnected || !page.contains(file)) return;
           if (!result.added) throw Error('No new rolls. Duplicate, archived and incomplete spools are skipped.');
-          save('rolls',result.rolls); rolls();
+          save('rolls',result.rolls,{rolls:current}); rolls();
           message('Added '+result.added+' rolls · '+result.skipped+' skipped.');
         } catch(error) { warn(error instanceof SyntaxError?Error('Choose a valid JSON file.'):error); }
       };
     }
-    function storeRoll(r,isNew=false) {
-      const list=inventory(ctx);
-      if (!isNew && !list.some(x=>x.id===r.id)) throw Error('Roll no longer exists. Reopen this tab.');
-      save('rolls',isNew?[r,...list]:list.map(x=>x.id===r.id?r:x));
-      rolls(isNew?r.id:undefined);
-      if(isNew)page.querySelector('.sp-record')?.scrollIntoView({block:'nearest'});
+    function showLabel(r) {
+      const labels=window.CircuitLabels, token=labels.code(r.id), svg=labels.artwork(r);
+      if (inventory(ctx).filter(x=>labels.code(x.id)===token).length!==1)
+        throw Error('This roll code is missing or duplicated. Check inventory before printing.');
+      view(`<div class="sp-top"><h3>Roll label</h3>${button('back','Back to Filament')}</div>
+        <div class="sp-label"></div>
+        <p>Print at actual size (76 × 38 mm). Scan into Find rolls with a QR reader, or paste the code there.
+        It identifies this roll in your local inventory. The QR contains only the code.</p>
+        ${buttons(button('download','Download SVG'),button('print','Print label','primary'))}`,action=>{
+          if (action==='back') return rolls();
+          if (action==='print') labels.print(svg);
+          else labels.download(svg,token);
+        });
+      page.querySelector('.sp-label').append(svg);
+      page.closest('dialog')?.scrollTo(0,0);
+    }
+    function storeRoll(next,original) {
+      const list=inventory(ctx), planner=ctx.read('planner',[]);
+      save('rolls',updateInventory(list,planner,original,next),{rolls:list,planner});
+      rolls(original?undefined:next.id);
+      if(!original)page.querySelector('.sp-record')?.scrollIntoView({block:'nearest'});
     }
 
     function edit(r,isNew) {
@@ -258,7 +305,7 @@
         view(`<h3>Remove ${esc(label(r))}?</h3><p>This removes its stock, slot assignment and price from your comparisons.</p>
           ${buttons(button('back','Cancel'),button('delete','Remove roll','sp-remove'))}`,
           a=>{
-            if (a==='delete') save('rolls',inventory(ctx).filter(x=>x.id!==r.id));
+            if (a==='delete') return storeRoll(null,r);
             rolls();
           });
       },v=>{
@@ -267,8 +314,8 @@
         if (!next.material || next.grams>next.capacity) throw Error('Enter a material and check the remaining weight.');
         if (v.slot==='keep') {
           if (material(r.material)!==material(next.material)) throw Error('Unassign first to change materials.');
-          storeRoll(next,isNew);
-        } else storeRoll(assign(inventory(ctx),next,places[v.slot],!!v.follow),isNew);
+          storeRoll(next,r);
+        } else storeRoll(assign(inventory(ctx),next,places[v.slot],!!v.follow),isNew?undefined:r);
       });
       const f=page.querySelector('form').elements;
       const recent=inventory(ctx).find(roll=>currencies.includes(roll.paidIn));
@@ -291,7 +338,7 @@
           ${option('use','Record usage')+option('weigh','Weigh roll')+option('reset','Reset to full')}</select></label>
           ${num('amount','Filament used (g)','',0.01)}</div><p class="sp-note"></p>
         ${buttons(button('back','Cancel'),submit('Save weight'))}</form>`,
-      rolls,v=>storeRoll(adjust(r,v.kind,v.amount)));
+      rolls,v=>storeRoll(adjust(r,v.kind,v.amount),r));
       const f=page.querySelector('form').elements;
       f.kind.onchange=()=>{
         const kind=f.kind.value;
@@ -308,6 +355,7 @@
       const all=inventory(ctx),presets=ctx.read('costPresets',[]);
       const rates={kg:20,watts:100,energy:0.15,machine:0,labor:0,failure:0,pack:0,profit:0};
       view(`<form><div class="sp-top"><h3>Estimate a print</h3>
+        ${button('projects','Multi-part projects')}
         <select name="preset" aria-label="Rate presets">${option('','Example rates')+presets.map((p,i)=>option(i,esc(p.name))).join('')}</select></div>
         <div class="sp-fields"><label class="sp-wide">Filament<select name="roll">${option('','Enter price per kg')+all.map((r,i)=>
         option(i,esc(label(r))+' · '+r.grams+' g left')).join('')}</select></label>
@@ -323,6 +371,7 @@
         <div class="sp-actions">${field('title','Rate preset name','',nameAttrs+' required')}
         ${submit('Save rates')+button('delete','Delete preset','sp-remove')}</div></form>`,
         a=>{
+          if (a==='projects') return window.CircuitProjects.mount(page,ctx,{view,save,costs,button,buttons,submit,field,num,option,currencies,label,reserved});
           if (a!=='delete'|| f.preset.value==='') return;
           const index=+f.preset.value;
           save('costPresets',presets.filter((_,i)=>i!==index));
@@ -330,6 +379,9 @@
         },v=>{
           const name=text(v.title);
           if (!name) throw Error('Give these rates a name.');
+          const roll=all[v.roll];
+          if (roll && (!roll.price || !roll.paidIn || roll.paidIn!==v.currency))
+            throw Error('Use a priced roll in this currency or enter a converted rate.');
           const preset={name,currency:v.currency};
           for (const key in rates) preset[key]=+v[key];
           const next=[preset,...presets.filter(p=>p.name!==name)];
@@ -345,7 +397,11 @@
       function update() {
         remove.hidden=f.preset.value==='';
         const values=inputValues(form);
-        const paidIn=all[f.roll.value]?.paidIn;
+        const selected=all[f.roll.value], paidIn=selected?.paidIn;
+        if(selected && (!paidIn || !selected.price)){
+          output.textContent='Set the price and currency for this roll in Filament or enter a price per kg.';
+          return;
+        }
         if(paidIn&&paidIn!==f.currency.value){
           output.textContent='This roll was priced in '+paidIn+'. Use matching rates or enter a converted price per kg.';
           return;
@@ -359,8 +415,11 @@
         output.innerHTML=Object.entries({Filament:q.filament,Power:q.power,Machine:q.machine,Labor:q.labor,
           Failures:q.failure,Packaging:q.pack,Cost:q.cost,Profit:q.profit,Price:q.total})
           .map(([label,value])=>`<span>${label}<strong>${fmt.format(value)}</strong></span>`).join('');
-        if (f.roll.value!=='' && all[f.roll.value].grams<v.grams)
-          output.innerHTML+='<small class="sp-low">Not enough filament on this roll.</small>';
+        if (selected) {
+          const held=reserved(ctx.read('planner',[]),selected.id);
+          const shortage=round(v.grams+held-selected.grams);
+          if (shortage>0) output.innerHTML+=`<small class="sp-low">${shortage} g short · ${held} g reserved on this roll.</small>`;
+        }
       }
       f.preset.onchange=()=>{
         const p=presets[f.preset.value]||rates;
@@ -379,6 +438,6 @@
     }
     if (tab==='costs') costs(); else rolls();
   }
-  window.CircuitSupplies={lookup,mount};
-  if (typeof module!=='undefined') module.exports={importSpools,assign,adjust,match,quote,slotKey,lookup,savings};
+  window.CircuitSupplies={lookup,mount,inventory,adjust,valid,currencies};
+  if (typeof module!=='undefined') module.exports={importSpools,assign,adjust,match,quote,slotKey,lookup,savings,valid,updateInventory};
 })();

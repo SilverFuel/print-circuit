@@ -104,5 +104,79 @@ with sync_playwright() as pw:
     assert '$2.00 more spent' in panel.inner_text()  # $4 sample minus $6 over the original rate
     assert 'Personal best' not in panel.inner_text()
     fits()
+    # Use a fresh sample with real Workshop storage and no printer/network access.
+    p = browser.new_page(viewport={'width': 350, 'height': 780}, locale='en-US', offline=True)
+    p.on('pageerror', lambda e: errors.append(e))
+    p.set_default_timeout(2500)
+    p.goto((public / 'index.html').as_uri())
+    p.locator('[data-do=workshop]').click()
+    p.locator('[data-page=rolls]').click()
+    code = p.locator('.sp-code').first.inner_text()
+    click('QR label')
+    assert code in p.locator('.sp-label svg').text_content()
+    assert not p.locator('.sp-label svg a,.sp-label svg image').count()
+    with p.expect_download() as dl:
+        click('Download SVG')
+    assert dl.value.suggested_filename == code+'.svg'
+    # Inspect the print document with the native print dialog stubbed.
+    p.evaluate("""() => {
+      const open = window.open;
+      window.open = (...args) => {
+        const sheet = open(...args);
+        sheet.print = () => window.printed = sheet.document.body.textContent;
+        return sheet;
+      };
+    }""")
+    with p.expect_popup() as sheet:
+        click('Print label')
+    assert code in p.evaluate('window.printed')
+    sheet.value.close()
+    click('Back to Filament')
+    p.get_by_label('Find rolls').fill(code.lower())
+    assert p.locator('.sp-row:visible').count() == 1
+    assert 'Skyline' in p.locator('.sp-row:visible').inner_text()
+    p.locator('[data-page=costs]').click()
+    click('Multi-part projects')
+    p.locator('[name=project]').fill('Twin bracket')
+    p.locator('[name=part]').fill('Left')
+    p.locator('[name=roll]').select_option('example-sky')
+    p.locator('[name=qty]').fill('2')
+    p.locator('[name=grams]').fill('300')
+    p.locator('[name=hardware]').fill('1.50')
+    p.locator('[name=minutes]').fill('15')
+    p.locator('[name=labor]').fill('20')
+    p.locator('[name=energy]').fill('0.2')
+    click('+ Add part')
+    p.locator('[name=part]').last.fill('Right')
+    p.locator('[name=roll]').last.select_option('example-sky')
+    p.locator('[name=grams]').last.fill('40')
+    total = p.locator('.sp-project-total')
+    assert '$20.86' in total.inner_text(), total.inner_text()
+    assert '10 g short' in p.locator('.sp-demand').inner_text()
+    p.locator('[name=currency]').select_option('EUR')
+    assert 'Pending' in total.inner_text() and 'Priced in USD' in p.locator('output.sp-project').inner_text()
+    p.locator('[name=currency]').select_option('USD')
+    for width in (350, 740, 1200):
+        p.set_viewport_size({'width':width, 'height':800})
+        assert p.locator('.workshop').evaluate('e=>e.scrollWidth<=e.clientWidth+2'), width
+        fits()
+    click('Save project')
+    assert p.get_by_label('Saved projects').input_value() == '0', p.locator('.sp-box').inner_text()
+    p.reload()
+    p.locator('[data-do=workshop]').click()
+    p.locator('[data-page=costs]').click()
+    click('Multi-part projects')
+    p.get_by_label('Saved projects').select_option('0')
+    assert '$20.86' in total.inner_text()
+    click('Remove part')
+    assert p.locator('.sp-part').count() == 1 and p.locator('[name=part]').input_value() == 'Right'
+    p.once('dialog', lambda dialog: dialog.accept())
+    click('Delete project')
+    assert p.get_by_label('Saved projects').locator('option').count() == 1
+    click('Single print')
+    assert 'Estimate a print' in p.locator('.sp-box').inner_text()
+    p.locator('[data-page=rolls]').click()
+    assert '630 g' in p.locator('.sp-row').first.inner_text()
+    fits()
     browser.close()
     print('Inventory and cost checks passed')

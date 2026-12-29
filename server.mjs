@@ -28,7 +28,7 @@ async function json(req) {
 
 function staticFile(url,res) {
   const path=url==='/' ? '/index.html' : url;
-  if(!/^\/(index\.html|(?:app|sample|search|alerts|notices|order|oled|help|store)\.js|(?:style|board)\.css|(?:motion|workshop|planner|supplies|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
+  if(!/^\/(index\.html|(?:app|sample|search|alerts|notices|order|oled|help|store|labels|projects|passports|utilities)\.js|(?:style|board)\.css|(?:motion|workshop|planner|supplies|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
   try{
     const file=path.startsWith('/images/') ? artworkFile(path.slice('/images/'.length,-4)) :
       new URL('./public'+path,import.meta.url);

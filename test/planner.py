@@ -32,7 +32,7 @@ def main():
           window.showPlanner=()=>CircuitPlanner.mount(dialog.firstChild,{
             sample:true, devices:sampleFleet().devices, esc, message:()=>{},
             read:(k,defaultValue)=>window.store[k]||defaultValue,
-            write:(k,v)=>{window.store[k]=v;return true;}
+            commit:changes=>{Object.assign(window.store,changes);return true;}
           });
           window.refreshPlanner=showPlanner();
         }""")
@@ -74,6 +74,8 @@ def main():
         click('pickup')
         click('pass')
         assert '1 of 3' in page.locator('.cp-count').inner_text()
+        assert page.evaluate("store.passports.map(p=>[p.result,p.actual,p.rollId])") == [
+            ['passed', None, ''], ['failed', None, '']]
         page.evaluate('() => {window.refreshPlanner=showPlanner()}')
         assert '1 of 3' in page.locator('.cp-count').inner_text()
         click('next')

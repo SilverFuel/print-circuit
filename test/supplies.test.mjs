@@ -5,7 +5,14 @@ import vm from 'node:vm';
 
 const api = {window:{},module:{}};
 vm.runInNewContext(readFileSync(new URL('../public/supplies.js',import.meta.url),'utf8'),api);
-const {assign,adjust,lookup,importSpools,quote,slotKey,savings} = api.module.exports;
+const {assign,adjust,lookup,importSpools,quote,slotKey,savings,valid,updateInventory} = api.module.exports;
+function load(name) {
+  const mod={};
+  vm.runInNewContext(readFileSync(new URL('../public/'+name+'.js',import.meta.url),'utf8'),{window:api.window,module:mod});
+  return mod.exports;
+}
+load('planner');
+const labels=load('labels'), projects=load('projects');
 const roll={id:'one',grams:200,capacity:500,used:80,tare:110,material:'PLA',price:12};
 const slot={tag:'sample',number:2,material:'pla'};
 const target={key:slotKey('first',0,slot),slot};
@@ -100,4 +107,64 @@ test('quote includes electricity, time and failure allowance before packaging an
   assert.equal(q.failure,2);
   assert.equal(q.cost,25);
   assert.equal(q.total,30);
+});
+
+test('roll codes are stable, unique across imports and match an independent QR encoding',()=>{
+  const code=labels.code('example-sky');
+  assert.equal(code,'PC-S93Q89XJ7Q');
+  const ids=Array.from({length:10000},(_,i)=>'spoolman-'+i);
+  assert.equal(new Set(ids.map(labels.code)).size,ids.length);
+  assert.throws(()=>labels.matrix('a different payload'));
+  // Reference from Python qrcode, version 1 M, byte mode, mask 0. Each integer is a 21-bit row.
+  assert.deepEqual(Array.from(labels.matrix(code),row=>parseInt(row.join(''),2)),[
+    2081663,1072449,1527389,1526621,1531229,1067329,2086271,3840,1396242,657114,946523,
+    626826,223633,4292,2083839,1065232,1530846,1526234,1530201,1067786,2085963]);
+});
+
+test('legacy rolls retain their identity and edits cannot clobber usage or break reservations',()=>{
+  const [sample]=api.window.CircuitSupplies.inventory({...ctx,sample:true});
+  const {paidIn,...legacy}=sample;
+  assert.ok(valid(legacy));
+  assert.ok(!valid({...legacy,grams:5000}));
+  assert.ok(!valid({...legacy,grams:'not grams'}));
+  const held=[{rollId:sample.id,grams:300,items:[{state:'queued'},{state:'running'}]}];
+  const changed=adjust(sample,'use',20);
+  assert.equal(updateInventory([sample],held,sample,changed)[0].grams,610);
+  assert.throws(()=>updateInventory([changed],held,sample,sample),/changed/);
+  assert.throws(()=>updateInventory([sample],held,sample,null),/reserved/);
+  assert.throws(()=>updateInventory([sample],held,sample,{...sample,material:'ABS'}),/reserved/);
+  assert.throws(()=>updateInventory([sample],held,sample,adjust(sample,'use',31)),/reserved/);
+  assert.equal(updateInventory([sample],[],sample,null).length,0);
+});
+
+const item={name:'Base',rollId:'one',qty:2,grams:60,minutes:30,hardware:1.50};
+const project={id:'twin',name:'Twin bracket',currency:'USD',watts:500,energy:0.4,machine:2,labor:12,minutes:30,
+  items:[item,{...item,name:'Clip',qty:1,grams:30,minutes:60,hardware:2}]};
+test('project cost combines pieces, checks repeated rolls together and accounts for reserved grams',()=>{
+  assert.ok(projects.valid(project));
+  for (const patch of [{qty:0},{qty:1.25},{grams:-1},{minutes:Infinity},{hardware:null},{rollId:''}])
+    assert.ok(!projects.valid({...project,items:[{...item,...patch}]}));
+  const q=projects.estimate(project,[{...roll,paidIn:'USD'}],id=>id==='one'?80:0);
+  assert.equal(q.lines.length,1);
+  assert.equal(q.lines[0].short,30);
+  assert.equal(q.pieces,3);
+  assert.equal(q.filament,3.6);
+  assert.equal(q.power,0.4);
+  assert.equal(q.hardware,5);
+  assert.equal(q.machine,4);
+  assert.equal(q.labor,6);
+  assert.equal(q.total,19);
+  assert.equal(roll.grams,200);
+});
+
+test('missing rolls, prices and mismatched currencies leave the project total pending',()=>{
+  const mixed={...project,items:[item,{...item,rollId:'two'}]};
+  for (const patch of [null,{paidIn:'EUR'},{paidIn:'USD',price:0},{paidIn:undefined}]) {
+    const rolls=[{...roll,paidIn:'USD'}];
+    if (patch) rolls.push({...roll,id:'two',...patch});
+    const q=projects.estimate(mixed,rolls,()=>0);
+    assert.equal(q.total,null);
+    assert.equal(q.filament,null);
+    assert.ok(q.lines[1].issue);
+  }
 });

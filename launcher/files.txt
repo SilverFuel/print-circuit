@@ -16,15 +16,18 @@ public/help.js
 public/hotend.css
 public/hotend.js
 public/index.html
+public/labels.js
 public/mark.svg
 public/motion.css
 public/motion.js
 public/notices.js
 public/oled.js
 public/order.js
+public/passports.js
 public/planner.css
 public/planner.js
 public/printer.svg
+public/projects.js
 public/records.css
 public/records.js
 public/sample.js
@@ -33,5 +36,6 @@ public/store.js
 public/style.css
 public/supplies.css
 public/supplies.js
+public/utilities.js
 public/workshop.css
 public/workshop.js

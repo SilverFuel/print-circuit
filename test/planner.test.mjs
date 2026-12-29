@@ -77,6 +77,17 @@ test('reads compressed and stored 3MF plates without combining estimates or load
   assert.equal((await inspect(threeMF({'3D/3dmodel.model':'<model/>'},8))).length,0);
 });
 
+test('plate-level mass and duration do not mask a multicolor G-code breakdown',async()=>{
+  const [plate]=await inspect(threeMF({
+    'Metadata/slice_info.config':'<config><plate><metadata key="index" value="1"/>'+
+      '<metadata key="prediction" value="120"/><metadata key="weight" value="22.5"/></plate></config>',
+    'Metadata/plate_1.gcode':'; filament used [g] = 18, 4.5\n; total filament used [g] = 22.5'
+  },8));
+  assert.equal(plate.multi,true);
+  assert.equal(plate.minutes,2);
+  assert.equal(plate.grams,22.5);
+});
+
 test('never schedule through an unknown, fault, paused state, stale estimate or uncleared bed',()=>{
   const bad=[{state:'unknown'},{state:'finished'},{state:'failed'},{state:'paused'},{state:'preparing'},
     {connection:'stale'},{connection:'disconnected'},{fault:'runout'},{state:'printing',minutes:45},

@@ -329,12 +329,13 @@
   function totals(items) {
     return '<div class="rc-totals">'+items.map(([name,n,cls=''])=>'<div class="'+cls+'"><small>'+name+'</small><b>'+n+'</b></div>').join('')+'</div>';
   }
-  function mountHistory(box,ctx){
+  function mountHistory(box,ctx,panel){
     const e=ctx.esc, names=new Map(devices(ctx).map(d=>[d.id,d.name]));
     // A saved sample may be from yesterday. Keep the demo useful after midnight.
     const today=periodStart('today');
     const emptyDemo=ctx.sample&&!history(ctx).some(r=>!r.reportOnly&&r.last>=today&&r.last<=Date.now());
     let range=emptyDemo?'all':'today',printer='',page=0,previous='';
+    const journal=window.CircuitPassports?.mount(panel,ctx,'history',draw);
     const limit=20;
     function draw(refresh=false){
       const now=Date.now(),start=periodStart(range);
@@ -353,6 +354,8 @@
       const text=r=>states[r.state]||states.unknown;
       const progress=r=>Number.isFinite(r.percent)?Math.round(r.percent)+'%':'—';
       const source=ctx.sample?'Sample records':'Saved on this browser';
+      const notes=journal?.notes();
+      const visible=rows.slice(page*limit,page*limit+limit);
       box.innerHTML='<div class="rc-head"><div class="rc-tabs">'+
         [['today','Today'],['week','This week'],['month','This month'],['all','All']].map(([id,label])=>
           button(id,label,'aria-pressed="'+(range===id)+'"')).join('')+'</div>'+
@@ -360,15 +363,18 @@
         totals([['Runs observed',rows.length],['Finished',finished,'rc-good'],['Failed',failed,'rc-bad'],['Success rate',rate]])+
         '<p>'+source+' · By last observation. Success rate uses only known outcomes. A gap over three minutes starts a separate record.</p>'+
         (rows.length?'<div class="rc-list"><div class="rc-row rc-labels"><span>Print job</span><span>Printer</span><span>Last observed</span><span>Progress</span><span>Status</span></div>'+
-          rows.slice(page*limit,page*limit+limit).map(r=>'<div class="rc-row"><b>'+e(r.job||'Unnamed print')+'</b><span>'+e(names.get(r.id))+'</span>'+
+          visible.map((r,i)=>'<div class="rc-row"><div><b>'+e(r.job||'Unnamed print')+'</b>'+
+            (journal?.link(r,notes.get(window.CircuitPassports.observedId(r)),i)||'')+'</div><span>'+e(names.get(r.id))+'</span>'+
             '<span title="First seen '+e(date(r.first)+' '+time(r.first))+'">'+e(date(r.last))+'<small>'+e(time(r.last))+'</small></span>'+
             '<span>'+progress(r)+'</span><strong class="'+(r.state==='failed'?'rc-bad':r.state==='finished'?'rc-good':'')+'">'+e(text(r))+'</strong></div>').join('')+'</div>':
           '<div class="rc-empty">No runs observed in this period. Keep this dashboard open while printing to collect history.</div>')+
         (rows.length>limit?'<div class="rc-actions">'+button('prev','Previous',page?'':'disabled')+'<small>Page '+(page+1)+' of '+Math.ceil(rows.length/limit)+'</small>'+button('next','Next',(page+1)*limit>=rows.length?'disabled':'')+'</div>':'');
       box.onchange=event=>{if(event.target.name==='printer'){printer=event.target.value;page=0;draw();}};
       box.onclick=event=>{
-        const a=event.target.closest('[data-rec]')?.dataset.rec;
+        const control=event.target.closest('[data-rec]');
+        const a=control?.dataset.rec;
         if(!a)return;
+        if(a==='annotate')return journal.annotate(visible[control.dataset.index]);
         if(a==='export')return download(ctx,'history',[['Printer','Job','First observed (UTC)','Last observed (UTC)','Progress','Status'],
           ...rows.map(r=>[names.get(r.id),r.job,new Date(r.first).toISOString(),new Date(r.last).toISOString(),progress(r),text(r)])]);
         if(a==='prev')page--;
@@ -414,19 +420,23 @@
     });
     return result;
   }
-  function mountStandings(box,ctx){
+  function mountStandings(box,ctx,panel){
     const e=ctx.esc,limit=12;
     let printer='',sort='rate',page=0,previous='',query='';
+    const journal=window.CircuitPassports?.mount(panel,ctx,'standings',draw);
     function draw(refresh=false){
       const rows=history(ctx);
       const board=standings(ctx,rows,sort);
       const names=new Map(board.map(p=>[p.id,p.name]));
+      const notes=journal?.notes();
+      const note=r=>notes?.get(window.CircuitPassports.observedId(r));
       if(!names.has(printer))printer='';
       const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const failed=rows.filter(r=>names.has(r.id) && r.state==='failed' && (!printer||r.id===printer))
         .filter(r=>{
           if(!terms.length)return true;
-          const text=[names.get(r.id),r.job,r.reason].join(' ').toLowerCase();
+          const saved=note(r);
+          const text=[names.get(r.id),r.job,r.reason,saved?.fix,saved?.reason,saved?.rollName].join(' ').toLowerCase();
           return terms.every(term=>text.includes(term));
         })
         .sort((a,b)=>b.last-a.last);
@@ -464,10 +474,11 @@
         '<input type="search" name="failureQuery" placeholder="Find a job or issue" aria-label="Search failures" maxlength="128" value="'+e(query)+'">'+printerSelect(ctx,printer,true)+
         button('failures-csv','Export failures',failed.length?'':'disabled')+'</div></div>'+
         (failed.length?'<div class="rc-list"><div class="rc-failure rc-labels"><span>First seen</span><span>Printer</span><span>Print job</span><span>Reported issue</span></div>'+
-          visible.map(r=>'<div class="rc-failure"><span>'+e(date(r.last))+'<small>'+e(time(r.last))+'</small></span>'+
+          visible.map((r,i)=>'<div class="rc-failure"><span>'+e(date(r.last))+'<small>'+e(time(r.last))+'</small></span>'+
             '<b>'+e(names.get(r.id))+'</b><span>'+e(r.job||'Unnamed print')+'<small>'+
             (r.reportOnly?'Report only':Number.isFinite(r.percent)?'At '+Math.round(r.percent)+'%':'')+'</small></span>'+
-            '<span>'+e(r.reason||'No reason reported')+'<small>'+(window.CircuitHelp?.repair(board.find(p=>p.id===r.id)?.model,r.reason)||'')+'</small></span></div>').join('')+'</div>':
+            '<span>'+e(r.reason||'No reason reported')+'<small>'+(window.CircuitHelp?.repair(board.find(p=>p.id===r.id)?.model,r.reason)||'')+'</small>'+
+            (journal?.link(r,note(r),i)||'')+'</span></div>').join('')+'</div>':
           '<div class="rc-empty">'+(terms.length?'No matching failures.':'No observed failures for '+e(names.get(printer)||'these printers')+'.')+'</div>')+
         (failed.length>limit?'<div class="rc-actions">'+button('prev','Previous',page?'':'disabled')+
           '<small>Page '+(page+1)+' of '+Math.ceil(failed.length/limit)+'</small>'+button('next','Next',(page+1)*limit>=failed.length?'disabled':'')+'</div>':'')+
@@ -493,6 +504,7 @@
       box.onclick=event=>{
         const target=event.target.closest('[data-rec]');
         const action=target?.dataset.rec;
+        if(action==='annotate')return journal.annotate(visible[target.dataset.index]);
         if(action==='standings-csv')return download(ctx,'standings',[
           ['Rank','Printer','Model','Status','Success rate','Outcomes','Finished','Failed','Online','Monitored seconds','Lifetime hours','Meter source','Meter reading (UTC)'],
           ...board.map(p=>[p.rank,p.name,p.model,p.status,p.rate==null?'':percent(p.rate),p.count,p.finished,p.failed,
@@ -523,9 +535,10 @@
     const label=remaining===0?'Due now':remaining<0?'Overdue by '+distance:distance+' left';
     return {next,label,level:remaining<=0?'due':'later'};
   }
-  function mountService(box,ctx){
+  function mountService(box,ctx,panel){
     const e=ctx.esc,printers=devices(ctx);
     let printer=printers[0],mode='',key='',guideIndex=-1,previous='';
+    const journal=window.CircuitPassports?.mount(panel,ctx,'service',()=>{});
     function getService(){
       const store=ctx.read('service',{})||{};
       return {tasks:list(store.tasks),log:list(store.log),meters:store.meters||{}};
@@ -536,6 +549,7 @@
     }
     function draw(){
       const id=printer.id,db=getService(),today=day(Date.now());
+      journal?.select(id);
       const reading=hours(id,ctx),current=meter(id,ctx),stamp=current.timestamp;
       previous=JSON.stringify(db.meters)+today;
       const overview=printers.map(p=>{
@@ -677,12 +691,17 @@
     };
   }
   function mount(root,ctx,tab){
-    root.innerHTML='<section class="rc-records"></section>';
-    const box=root.querySelector('.rc-records');
-    if(!devices(ctx).length)box.innerHTML='<p>No visible printers.</p>';
-    else if(tab==='service')return mountService(box,ctx);
-    else if(tab==='standings')return mountStandings(box,ctx);
-    else return mountHistory(box,ctx);
+    const records='<section class="rc-records rc-primary-list"></section>';
+    const journal='<section class="rc-records pp-panel"></section>';
+    root.innerHTML=tab==='history'?journal+records:records+journal;
+    const box=root.querySelector('.rc-primary-list'),panel=root.querySelector('.pp-panel');
+    if(!devices(ctx).length){
+      box.innerHTML='<p>No visible printers.</p>';
+      if(tab==='history')window.CircuitPassports?.mount(panel,ctx,tab,()=>{});
+    }
+    else if(tab==='service')return mountService(box,ctx,panel);
+    else if(tab==='standings')return mountStandings(box,ctx,panel);
+    else return mountHistory(box,ctx,panel);
   }
   function leaders(ctx){
     const rows=standings(ctx,history(ctx),'rate').filter(p=>p.count);

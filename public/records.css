@@ -144,3 +144,24 @@
   .rc-place .rc-identity{grid-column:auto}
   .rc-place>span:nth-child(5),.rc-place>span:nth-child(7){text-align:right}
 }
+
+/* Operator-entered records stay outside the live lists, even while those refresh. */
+.pp-panel:empty{display:none}
+.pp-panel:first-child{margin-bottom:20px;border-bottom:1px solid var(--edge);padding-bottom:16px}
+.pp-panel:last-child{margin-top:20px;border-top:1px solid var(--edge);padding-top:16px}
+.pp-panel .rc-head h3{overflow-wrap:anywhere}
+.pp-panel .rc-actions input[type=search]{flex:1 1 220px}
+.pp-panel .rc-fields label{flex-basis:165px}
+.pp-panel .rc-fields label:has([name=roll]){flex-grow:2}
+.pp-panel [data-failure]:not([hidden]),.pp-results{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.pp-row{display:grid;grid-template-columns:1fr 2fr minmax(110px,.7fr);padding:14px;gap:14px;align-items:center}
+.pp-row button{display:block;margin-top:5px}
+.rc-records button.pp-link{display:block;background:transparent;padding:4px 0;min-height:32px;font-size:13px;color:var(--mint);border:0}
+.rc-records button.pp-link:hover{text-decoration:underline}
+.pp-tips{border-left:3px solid var(--mint);padding:10px 14px;background:#1b2928;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.pp-tips b{color:var(--mint)}
+.pp-tips>div:not(:first-child)>b{display:block;margin-top:6px}
+@container (max-width:600px){
+  .pp-row{grid-template-columns:minmax(0,1fr);gap:7px}
+  .pp-row>div:last-child{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+}

@@ -36,6 +36,19 @@
 .sp-list {gap:8px}
 .sp-row {display:grid;grid-template-columns:32px minmax(0,1fr) minmax(93px,17%) auto;align-items:center;gap:14px;background:#20252c;border:1px solid #343943;border-radius:12px;padding:13px 15px}
 .sp-row strong {overflow-wrap:anywhere}
+.sp-page .sp-code{font:12px ui-monospace,monospace;letter-spacing:.35px;margin-top:5px}
+.sp-label{background:#0c1015;border-radius:14px;padding:24px 12px}
+.sp-label svg{display:block;width:min(100%,480px);height:auto;margin:auto;border-radius:6px}
+.sp-part{background:#1a2027;border:1px solid #343e49;border-radius:12px;min-width:0;padding:10px 14px 15px}
+.sp-part legend{font-weight:650;color:var(--mint);padding-inline:6px}
+.sp-part-top,.sp-part-values{display:grid;gap:12px;align-items:end;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
+.sp-part-values{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
+.sp-page .sp-project{grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr))}
+.sp-project-total,.sp-demand{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:space-between;grid-column:1/-1}
+.sp-project .sp-project-total{border-bottom:1px solid #333b46;padding-bottom:12px}
+.sp-project .sp-project-total strong{color:var(--mint);font-size:22px}
+.sp-project .sp-demand{color:var(--ink);border-top:1px solid #333b46;padding-top:12px}
+.sp-project .sp-demand span:first-child{flex:1 1 260px}
 .sp-row>i {aspect-ratio:1;border:10px solid var(--reel);border-radius:50%;outline:1px solid #ffffff2e;background:#101218}
 .sp-amount {font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
 .sp-amount meter {display:block;width:100%;height:12px;accent-color:var(--reel)}
@@ -72,6 +85,9 @@
 .sp-page output span:nth-child(9) strong {color:var(--mint)}
 .sp-page output small {grid-column:1/-1}
 @container (max-width:620px) {
+  .sp-part-top,.sp-part-values{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sp-part-top label:nth-child(2){grid-row:2;grid-column:1/-1}
+  .sp-part-top .btn{justify-self:end}
   .sp-row {grid-template-columns:28px minmax(0,1fr) auto;gap:10px}
   .sp-row .sp-actions {grid-column:1/-1}
   .sp-row .btn {flex:1}
@@ -79,6 +95,8 @@
   .sp-page output {padding:12px;gap:10px}
 }
 @container (max-width:360px) {
+  .sp-part-top{grid-template-columns:minmax(0,1fr)}
+  .sp-page .sp-project{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sp-wide {grid-column:1/-1}
   .sp-page output {grid-template-columns:repeat(2,minmax(0,1fr))}
   .sp-row {grid-template-columns:26px minmax(0,1fr)}

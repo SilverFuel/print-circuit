@@ -1,3 +1,6 @@
+import {lstatSync,readFileSync} from 'node:fs';
+import {writePrivate} from './addresses.mjs';
+
 // Owner-only connection check. Keep counters for this monitoring session.
 // Never use raw network messages, OS errors, user labels or addresses in a report.
 const sources = new Map([
@@ -18,6 +21,75 @@ export function failure(reason) {
   if (/refused the connection/i.test(reason)) return 'Connection refused';
   if (/stopped responding/i.test(reason)) return 'Stopped responding';
   return 'Connection lost';
+}
+
+// Keep only timestamps and known descriptions. Never persist a raw reason,
+// address, credential or printer name. A failed save cannot stop monitoring.
+const outcomes=new Set(['Connected','Address changed','Identity check failed','Access refused',
+  'Status access refused','Connection timed out','Printer unreachable','Connection refused',
+  'Stopped responding','Connection lost']);
+const time=value=>Number.isSafeInteger(value)&&value>0&&value<=8640000000000000?value:null;
+export class ConnectionHistory {
+  entries=new Map();
+  unavailable=false;
+  constructor(file,rows){
+    this.file=file;
+    if(!file || !rows.length)return;
+    try{
+      const info=lstatSync(file);
+      if(!info.isFile()||info.size>1024*1024)throw Error('Invalid history');
+      const saved=JSON.parse(readFileSync(file,'utf8'));
+      for(const {id} of rows){
+        const item=saved[id];
+        if(!Array.isArray(item?.events))continue;
+        const events=item.events.filter(e=>time(e?.at)&&outcomes.has(e.result)).slice(0,16)
+          .map(({at,result,source,retries})=>({at,result,source:sources.has(source)?source:'',
+            retries:Number.isSafeInteger(retries)&&retries>0?retries:0}));
+        this.entries.set(id,{last:time(item.last),report:time(item.report),changed:time(item.changed),events});
+      }
+    }catch(error){
+      if(error.code!=='ENOENT'){this.file=null;this.unavailable=true;}
+    }
+  }
+  report(d){
+    const item=this.entries.get(d.row.id);
+    const at=time(d.telemetry?.readingAt);
+    if(!item||!at||at<=item.report)return;
+    item.report=at;
+    this.dirty=true;
+    // Update live timestamps in memory. Checkpoint the entire fleet together.
+    if(at-(this.savedAt||0)>=300000)this.flush();
+  }
+  record(d,connected,ip){
+    const id=d.row.id;
+    const item=this.entries.get(id)??{last:null,changed:null,events:[]};
+    const at=d.since;
+    let result=failure(d.reason);
+    if(connected){
+      const moved=d.verifiedIP && d.verifiedIP!==ip;
+      result=moved?'Address changed':'Connected';
+      if(moved)item.changed=at;
+      d.verifiedIP=ip;
+      item.last=at;
+    }
+    const source=sources.has(d.connectionSource)?d.connectionSource:'';
+    item.events.unshift({at,result,source,retries:d.retries||0});
+    item.events.length=Math.min(16,item.events.length);
+    this.entries.set(id,item);
+    this.dirty=true;
+    this.flush();
+  }
+  flush(){
+    if(!this.file||!this.dirty)return;
+    this.savedAt=Date.now();
+    try{writePrivate(this.file,this.entries);this.unavailable=false;this.dirty=false;}
+    catch{this.unavailable=true;}
+  }
+  snapshot(d){
+    const {last,changed,report,events}=this.entries.get(d.row.id)??{last:null,changed:null,events:[]};
+    return {last,changed,report:report??null,events:events.map(e=>({...e,source:sources.get(e.source)?.label||''})),
+      retries:d.retries||0,next:d.nextRetry??null,unavailable:this.unavailable};
+  }
 }
 
 function row(device, counts) {

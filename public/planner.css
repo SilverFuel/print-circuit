@@ -32,6 +32,18 @@
   border:1px solid #38584e;background:#17231f;border-radius:12px;padding:16px;margin-bottom:16px;
   scroll-margin-top:95px;
 }
+.cplan .cp-stock,.cplan .cp-repeat { min-width:0;overflow-wrap:anywhere }
+.cplan .cp-stock { border-left:3px solid var(--mint);background:#111c19;padding:10px 12px;color:#c4d4ce;font-size:13px;line-height:1.5 }
+.cplan .cp-stock b,.cplan .cp-info b { color:var(--mint) }
+.cplan .cp-stock p { margin:3px 0 6px }
+.cplan .cp-swatch { display:inline-block;width:22px;height:13px;vertical-align:-2px;margin-right:7px;clip-path:polygon(4px 0,100% 0,100% 9px,18px 100%,0 100%,0 4px) }
+.cplan .cp-matches { display:grid;gap:5px }
+.cplan .cp-matches button { text-align:left;white-space:normal;overflow-wrap:anywhere }
+.cplan .cp-repeat:empty { display:none }
+.cplan .cp-usage { display:grid;grid-column:2/-1;grid-template-columns:minmax(110px,1fr) minmax(0,2fr);gap:8px }
+.cplan .cp-usage small,.cplan .cp-usage+.cp-end { grid-column:1/-1 }
+.cplan .cp-copy:has(.cp-usage)>div:first-of-type { grid-column:2/-1 }
+.cplan .cp-info,.cplan .cp-copy { overflow-wrap:anywhere }
 .cplan label { min-width:0;font-size:13px;color:#c8d4d2;align-self:end }
 .cplan input[type=file] { padding:6px;font-size:13px }
 .cplan input::file-selector-button { color:#cde4db;background:#254339;border:0;padding:4px 8px;border-radius:4px;cursor:pointer }
@@ -98,6 +110,7 @@
   .cplan .cp-lane>div:first-child { padding:6px }
 }
 @container (max-width:355px) {
+  .cplan .cp-usage { grid-column:1/-1;grid-template-columns:minmax(0,1fr) }
   .cplan .cp-form { grid-template-columns:minmax(0,1fr) }
   .cplan .cp-wide { grid-column:auto }
   .cplan .cp-days input { font-size:14px }

@@ -394,7 +394,7 @@ test('command-line monitoring starts immediately and serves only the approved bo
   await app.listen();
   assert(mon.enabled);
   const owner=endpoints[0];
-  for(const file of ['/hotend.js','/hotend.css','/help.js','/care.js','/care.css','/store.js','/search.js','/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/planner.css','/supplies.css','/records.css','/workshop.css']){
+  for(const file of ['/hotend.js','/hotend.css','/help.js','/care.js','/care.css','/store.js','/search.js','/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/labels.js','/projects.js','/passports.js','/utilities.js','/planner.css','/supplies.css','/records.css','/workshop.css']){
     assert.equal((await owner(file)).status,200,file);
   }
   for(const file of ['/server.mjs','/retired.json','/custom.js','/images/../style.css']){

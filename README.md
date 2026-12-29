@@ -65,18 +65,30 @@ Try the sample to see the difference. **Luna** is paused, **Neptune** has a bloc
 
 ## Open the Workshop
 
-Select the toolbox on your computer. You can try all six tools with sample data first.
+Select **Workshop** on your computer. You can try all eight tabs with sample data first. Other screens only get the dashboard.
 
 | Tool | What you can do |
 | --- | --- |
-| Plan | Choose a sliced G-code or 3MF file, set copies and a due date, and see where the jobs fit. Check that the slice matches the printer before starting in Studio. Track pickup, inspect parts, and put rejects back in the plan. |
-| Filament | Add rolls or import a Spoolman JSON export. Link a roll to a slot or follow a reported RFID tag across slots with matching material. Record usage or weigh the roll to update stock. |
-| Costs | Enter your own rates for material, electricity, machine time, labor, packaging and failed prints. Add a sale price to estimate profit. |
-| History | Look back at jobs the board saw and export them to CSV. Open a printer on the board for the last hour of temperature and humidity readings. |
+| Plan | Choose a sliced file, set quantities and a deadline, reserve a roll and see what fits. Review previous setups, collect parts and record outcomes. |
+| Filament | Add rolls or import Spoolman JSON. Link a roll to a slot or a reported RFID tag. Weigh it, check reservations or print a QR label. Scan or paste the short code into Find rolls in the same inventory. |
+| Costs | Price a single job or save a multi-part project with quantities, hardware, labor, machine time and electricity. Projects recheck shortages and prices when opened. Missing or mixed-currency roll prices leave the total pending. |
+| History | Export observed prints to CSV. Keep a print passport with the setup and result. Record what failed and mark a fix confirmed when it works. |
 | Leaderboard | Compare success rates and time online. Select a printer to see which jobs failed, when and why. Export results to CSV. Only runs tracked through a finish or failure count toward the score. |
-| Service | See total hours and when the meter was last read. Set reminders by date or printing hours, log the work and export a service record. |
+| Service | Check the meter and its date, schedule and log maintenance, or record calibrations by printer, nozzle and roll. |
+| Connections | Expand a printer for recent connections, retries, reports and confirmed address changes. A discovery reply alone cannot confirm a move. |
+| Backup | Download local Workshop records or review and restore a backup in another browser. |
 
-These records stay in this browser on this computer. Sample records stay separate. Clearing site data removes your records. Other screens only get the dashboard. The planner reads estimates locally and never uploads a file or starts a print.
+### Reserve a roll and record usage
+
+1. In **Plan → New order**, choose a single-roll job and enter the weight per copy. An optional G-code or 3MF file can fill in estimates. A 350 g roll with 200 g reserved has 150 g available. For a 180 g job, **Find another roll** offers only matching material with enough free stock. Verify the grade, color and slice yourself. Leave multi-material jobs unassigned and track each roll separately.
+2. Start the job in your slicer. Print Circuit never uploads the file, starts a job or changes printer settings. The planner can match the same file and plate using a local fingerprint for files up to 64 MiB when supported. A name match alone is a hint.
+3. Record each copy’s result in Plan. Enter actual grams only if known. For a failed 200 g job that used 24 g, enter 24. Leaving usage blank releases the reservation without deducting weight. Weigh the roll later in Filament to correct unknown usage. Reprinting requires stock for a new attempt. Avoid entering the same usage again in Filament.
+
+### Move or protect Workshop records
+
+1. Before you clear site data or change browsers, choose **Backup → Download backup**. Keep the JSON file private. It includes job names, notes and costs. Sample records stay separate.
+2. In the destination browser, close other Print Circuit tabs and download a backup of any existing work. Choose the saved file in **Backup** and check the counts.
+3. Choose **Replace Workshop records** to replace that browser’s records. Printer access codes, addresses, connection history and recent sensor charts are excluded. The original slice files stay on your computer.
 
 ### Fix a warning
 
@@ -174,6 +186,8 @@ Choose **Copy report** to share the results. It includes models, connection stat
 Print Circuit remembers the last verified automatic address and printer name in `addresses.local.json` under `~/Library/Application Support/Print Circuit` on Mac or `%LOCALAPPDATA%\Print Circuit` on Windows. This file stays on the computer and contains no access codes. Hiding a printer removes its automatic address. Uncheck returned printers under **Settings → Save changes**.
 
 The same folder holds `visibility.local.json`. It contains only printer ID hashes and show or hide choices. When upgrading, open Print Circuit in your usual browser once to import hidden printers. To bring one back, check its box in **Settings** and choose **Save changes**. A printer that stops responding stays visible until you choose to hide it.
+
+`connections.local.json` keeps up to 16 connection events per printer under the same hashed IDs. It stores timestamps, retry counts, sources and standard descriptions. It excludes IP addresses, printer names, raw errors and job data. Live report times are periodically saved, so a sudden shutdown may lose the latest few minutes of those timestamps.
 
 Fixed addresses take priority. Otherwise Print Circuit tries the last address it verified, then Studio’s saved address if available. It checks the printer’s certificate before sending its access code and waits for a successful connection before remembering the address. It never edits Studio’s files.
 

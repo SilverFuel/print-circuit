@@ -1,5 +1,5 @@
 import {AddressBook,Visibility,localIP} from './addresses.mjs';
-import {ConnectionCheck, failure} from './connections.mjs';
+import {ConnectionCheck, ConnectionHistory, failure} from './connections.mjs';
 import {discover, subscribe} from './lan.mjs';
 import {Telemetry} from './telemetry.mjs';
 
@@ -19,9 +19,11 @@ export class Monitor {
     this.studio = studio;
     this.transport=transport;
     this.addresses=new AddressBook(!studio.warning && studio.addressFile,studio.rows);
+    this.history=new ConnectionHistory(!studio.warning && studio.historyFile,studio.rows);
     this.visibility=new Visibility(studio.visibilityFile);
     this.devices=studio.rows.map(row=>({row, studioIP:row.studioIP, status:'saved', automatic:'', manual:'', alias:'', location:'',
-      hidden:this.visibility.entries.get(row.id)??false, failures:0, discoveredName:''}));
+      hidden:this.visibility.entries.get(row.id)??false, failures:0, discoveredName:'',
+      verifiedIP:this.addresses.entries.get(row.id)?.ip}));
     this.alerts=new Map();
     this.enabled=false;
   }
@@ -102,6 +104,7 @@ export class Monitor {
 
   disconnect(d) {
     clearTimeout(d.retry);
+    d.nextRetry=null;
     d.stop?.();
     d.stop=null;
     d.pending=null;
@@ -131,6 +134,7 @@ export class Monitor {
     }
     const ip=d.manual || d.automatic;
     if(!ip) {d.status='searching';return;}
+    if(d.previousFailure)d.retries=(d.retries||0)+1;
     // Editing a fixed IP to match a live connection doesn't reconnect it.
     // Keep the source that actually supplied this attempt's address.
     d.connectionSource=d.manual?'fixed':d.source;
@@ -140,14 +144,18 @@ export class Monitor {
       serial:d.row.serial,ip,code:d.row.code,ca:this.studio.ca,
       onReport:(report,retained)=>{
         if(retained || d.generation!==generation || d.status==='disconnected')return;
-        if(d.telemetry.ingest(report)) d.failures=0;
+        if(d.telemetry.ingest(report)){
+          d.failures=0;
+          this.history.report(d);
+        }
       },
       onStatus:(status,reason)=>{
         if(d.generation!==generation)return;
         d.status=status;
         d.reason=reason;
         d.since=Date.now();
-        if(status==='connected'){d.previousFailure='';d.conflict=false;}
+        if(status==='connected'||status==='disconnected')this.history.record(d,status==='connected',ip);
+        if(status==='connected'){d.previousFailure='';d.conflict=false;d.retries=0;}
         if(status==='connected' && !d.manual) {
           // subscribe reports connected only after TLS, login and SUBACK.
           d.pending=null;
@@ -169,6 +177,7 @@ export class Monitor {
             d.pending=null;
             delay=0;
           }
+          if(d.automatic||d.manual)d.nextRetry=d.since+delay;
           d.retry=setTimeout(()=>this.connect(d),delay);
           d.retry.unref();
         }
@@ -179,12 +188,14 @@ export class Monitor {
 
   stop() {
     this.enabled=false;
+    this.history.flush();
     this.syncDiscovery();
     this.check=null;
     for (const d of this.devices) {
       this.disconnect(d);
       d.automatic='';
       d.source=d.previousFailure='';
+      d.retries=0;
       d.conflict=false;
       d.announcedName='';
       d.failures=0;
@@ -218,7 +229,7 @@ export class Monitor {
         d.automatic='';
         d.announcedName='';
       }
-      if(changed) {d.failures=0;d.previousFailure='';d.conflict=false;this.connect(d);}
+      if(changed) {d.failures=0;d.retries=0;d.previousFailure='';d.conflict=false;this.connect(d);}
     }
     this.syncDiscovery();
   }
@@ -255,6 +266,7 @@ export class Monitor {
         id:d.row.id,model:d.row.model,name:d.alias || d.discoveredName || d.row.label,location:d.location,
         connection,age,reason:d.reason||'',
         ...(owner ? {hidden:d.hidden,manual:d.manual,alias:d.alias,original:d.discoveredName || d.row.label}:{}),
+        ...(owner && !d.hidden ? {connectionHistory:this.history.snapshot(d)} : {}),
         ...(owner && !d.hidden && !d.manual && d.status==='connected' && localIP(d.automatic)
           ? {foundIP:d.automatic,foundName:d.discoveredName} : {}),
         ...(lastMeter ? {lastMeter:{...lastMeter}} : {}),

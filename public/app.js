@@ -604,7 +604,7 @@ async function copyConnectionReport(){
   const report=connectionReport();
   if(!report)return;
   const result=$('checkResult'),fallback=$('checkFallback');
-  const text=['Print Circuit 0.2.7 · '+report.title,addressSummary(report),report.advice,...report.lines,
+  const text=['Print Circuit 0.2.8 · '+report.title,addressSummary(report),report.advice,...report.lines,
     ...report.rows.map(r=>r.label+' — '+r.state+' · '+r.detail)].join('\n');
   fallback.hidden=true;
   try{
