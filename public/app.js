@@ -337,6 +337,13 @@ function renderOverview(){
   const fleet=$('fleet'),arr=sorted(results);
   if(arranging&&fleet.querySelector('.dragging'))return;
   if(!fleet.classList.contains(layout)||fleet.classList.contains('auto')!==(layout==='auto'))fleet.className=layout==='auto'?'auto wall':layout;
+  if(!sample&&actual?.owner&&!actual.devices.length){
+    update(fleet,'<div class="blank setup"><img src="mark.svg" alt="" width="44" height="44"><h2>Connect your first printer</h2>'+
+      '<p>Open the <b>Device</b> tab in Bambu Studio on this PC. Once you see your printers there, come back and select <b>Check again</b>.</p>'+
+      '<div>'+action('recheck','Check again','primary')+action('preview','Try the sample room')+'</div>'+
+      '<a href="https://bambulab.com/en/download/studio" target="_blank" rel="noopener noreferrer">Get Bambu Studio ↗</a></div>');
+    return;
+  }
   if(!arr.length) {
     const widen=filter!=='all'&&results.length;
     const help=widen?action('allResults','Show all matches ('+results.length+')'):'<p>Try a name, part of a job, a material or a status like “paused”.</p>'+action('reset','Clear filters');
@@ -488,7 +495,7 @@ function render(){
   ticker();
   update($('signal'),'<span class="signal '+(sample||lost?'amber':live?'green':'muted')+'"><i></i>'+online+'</span>');
   const canExpand=document.fullscreenEnabled;
-  update($('tools'),(sample&&owner?action('real','Exit preview','primary'):!sample&&owner&&!data.enabled?action('start','Start monitoring','primary'):'')+
+  update($('tools'),(sample&&owner?action('real','Exit preview','primary'):!sample&&owner&&!data.enabled&&data.devices.length?action('start','Start monitoring','primary'):'')+
     (!ranks.hidden?iconButton('standings','trophy','Leaderboard and failure log'):'')+
     ((sample||owner)&&workshop?'<button class="btn openShop" data-do="workshop" aria-label="Workshop" title="Workshop">'+ico('shop',19)+'<span>Workshop</span></button>':'')+
     (!pick?iconButton('display','moon','TV and OLED settings'):'')+
@@ -741,7 +748,7 @@ async function poll(){
     if(actual?.owner===false || pairKey){
       clearSharedView();
       update($('notice'),'<div class="warning">Screen disconnected. Reconnecting automatically. If sharing stopped, open the new address shown on the PC.</div>');
-    }else if(actual){observeShop();render();}else update($('notice'),'<div class="warning">Waiting for Print Circuit. Open Start Print Circuit on the PC.</div>');
+    }else if(actual){observeShop();render();}else update($('notice'),'<div class="warning">Waiting for Print Circuit. Open Print Circuit on the PC.</div>');
   }
 }
 
@@ -784,10 +791,15 @@ async function doAction(a) {
     case 'reset':reset();break;
     case 'full':if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();break;
     case 'settings':settings();break;
+    case 'recheck':
+      await api('recheck',{});
+      await poll();
+      if(!actual?.devices.length)message('No saved printers yet. Check the Device tab in Bambu Studio.');
+      break;
     case 'close':$('modal').close();render();break;
     case 'preview':case 'real':$('modal').close();sample=a==='preview';reset();select(null);break;
     case 'about':
-      modal('Sample preview','<div class="dialogBody"><p>These example printers, jobs and readings are fictional. For your own printers, open <b>Start Print Circuit.cmd</b> in the extracted folder on your PC.</p></div>');
+      modal('Sample preview','<div class="dialogBody"><p>These printers, jobs and readings are fictional. For your own printers, open <b>PrintCircuit.exe</b> on your Windows PC.</p></div>');
       aboutLinks();
       break;
     case 'share':sharing();break;

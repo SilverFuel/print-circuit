@@ -26,6 +26,29 @@ function setup(t) {
   const status=now=>mon.snapshot(true,now).devices[0];
   return {mon,find,status,connections,closed:()=>closed};
 }
+test('first-run recheck picks up Studio without restarting or bypassing hidden printers',async t=>{
+  const {mon}=setup(t);
+  const empty=new Monitor({rows:[],warning:'No saved printers'},mon.transport);
+  const app=createApp(empty,60000,true,()=>mon.studio);
+  const port=await app.listen();
+  t.after(()=>app.close());
+  const request=(name,data)=>fetch('http://127.0.0.1:'+port+'/api/'+name,data&&{
+    method:'POST',headers:{'Content-Type':'application/json','X-Printroom':'1'},body:JSON.stringify(data)});
+  const state=async()=> (await request('state')).json();
+  const initial=await state();
+  assert.equal(initial.devices.length,0);
+  await request('initialize',{instance:initial.instance,devices:[]});
+  assert.equal((await request('recheck',{})).status,200);
+  const ready=await state();
+  assert.equal(ready.devices.length,3);
+  assert.ok(ready.needsPreferences&&!ready.enabled);
+  assert.equal((await request('initialize',{instance:initial.instance,devices:[]})).status,409);
+  const devices=[{id:rows[0].id,alias:'',manual:'',hidden:true}];
+  assert.equal((await request('initialize',{instance:ready.instance,devices})).status,200);
+  const live=await state();
+  assert.ok(live.enabled&&live.devices[0].hidden);
+  assert.equal((await request('recheck',{})).status,409);
+});
 test('Studio inventory loads duplicate models with stable non-identifying IDs',()=>{
   assert.equal(rows.length,3);
   assert.deepEqual(rows.map(r=>r.label),['H3C','P1P · 01','P1P · 02']);

@@ -37,7 +37,10 @@ export function readStudio() {
   // A new installation has no local exclusions. Never ignore a broken list.
   let retired = new Set();
   try {
-    const ids=JSON.parse(readFileSync(new URL('./retired.json', import.meta.url),'utf8').replace(/^\uFEFF/,''));
+    // A release unpacks to a versioned directory. Keep exclusions across updates.
+    const path=process.env.PRINT_CIRCUIT_DATA?join(process.env.PRINT_CIRCUIT_DATA,'retired.json'):
+      new URL('./retired.json',import.meta.url);
+    const ids=JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''));
     if (!Array.isArray(ids) || !ids.every(id=>typeof id==='string'&&/^[0-9a-f]{18}$/.test(id))) throw Error();
     retired=new Set(ids);
   } catch (error) {
@@ -47,9 +50,9 @@ export function readStudio() {
   }
   try {
     rows=parseStudio(readFileSync(join(process.env.APPDATA,'BambuStudio','BambuStudio.conf'),'utf8'),retired);
-    if (!rows.length) warning = 'No saved printers. Open each printer in Bambu Studio on this PC, then restart Print Circuit.';
+    if (!rows.length) warning = 'Bambu Studio has no saved printers on this PC.';
   } catch {
-    warning = 'Could not read Bambu Studio. Open Studio on this PC, check the Device tab, then restart Print Circuit.';
+    warning = 'Print Circuit couldn’t find a readable Bambu Studio profile on this PC.';
   }
   try {
     ca = readFileSync(join(process.env.ProgramFiles || 'C:/Program Files','Bambu Studio','resources','cert','printer.cer'),'utf8');

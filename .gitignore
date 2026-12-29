@@ -25,6 +25,7 @@ __pycache__/
 *.dmp
 *.local
 /work/
+/dist/
 /coverage/
 /test-results/
 /playwright-report/

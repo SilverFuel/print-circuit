@@ -4,17 +4,16 @@ See which Bambu Lab printer finishes next and which one needs a hand. Give each 
 
 **Free for personal, noncommercial use.** Businesses and organizations need a paid license before use. [Request a quote from Chamferworks](https://chamferworks.com/#faq) or [read the short license](LICENSE.md). Keep your paid invoice. There are no activation keys or license check-ins.
 
-## Get started on Windows
+## Get started on Windows (64-bit)
 
-You’ll need a Windows PC with [Node.js LTS for Windows (64-bit)](https://nodejs.org/en/download) and [Bambu Studio](https://bambulab.com/en/download/studio). Use the default install folders. Make sure you can see your printers in Studio and the PC is on the same private network as the printers.
+1. [Download PrintCircuit.exe](https://github.com/SilverFuel/print-circuit/releases/latest/download/PrintCircuit.exe).
+2. Double-click **PrintCircuit.exe**. The board opens in your default browser.
 
-1. [Download Print Circuit for Windows](https://github.com/SilverFuel/print-circuit/archive/refs/heads/main.zip) or choose **Code → Download ZIP** above.
-2. Right-click the ZIP file and select **Extract All**.
-3. Open the extracted folder and double-click **Start Print Circuit.cmd**. It handles setup and opens the board in your default browser.
+Node.js is included. Keep the file wherever you like and double-click it again next time.
 
-Use the same file each time, or make a desktop shortcut to it. Keep the folder together. You can leave Bambu Handy connected. Print Circuit only listens to your printers.
+**For live printers**, use a Windows PC on the same private network as your printers. Print Circuit reads the printers saved in [Bambu Studio](https://bambulab.com/en/download/studio). If the list is empty, open each printer in Studio’s **Device** tab and select **Check again** in Print Circuit. You can leave Bambu Handy connected. Print Circuit only listens.
 
-**Just looking?** Open `public/index.html` from the extracted folder to try the board with sample data, no server or printers needed. If you already have the board open on your PC, choose **Settings → Sample preview**. Choose **Exit preview** to return to your printers.
+**Just looking?** Choose **Try the sample room** on the welcome screen or **Settings → Sample preview** on the board. **Exit preview** takes you back to your printers.
 
 ![Print Circuit in wall view with sample jobs, a paused printer and the next finish](docs/preview.png)
 
@@ -103,9 +102,17 @@ Unused pairing closes after two minutes. A paired session keeps monitoring alive
 
 ## Common questions
 
-**Where’s the start file?**
+**I downloaded a ZIP. Where's the app?**
 
-Open the folder Windows created when you chose **Extract All**. You may need to open one more folder inside it. If Windows hides file extensions, look for **Start Print Circuit**. The first launch builds the app on your PC. If it asks for Node.js, install the Windows x64 LTS version in its default folder and try again.
+GitHub's **Code → Download ZIP** gives you the source files. [Get the Windows app here](https://github.com/SilverFuel/print-circuit/releases/latest/download/PrintCircuit.exe). Windows may hide the .exe extension.
+
+**Why does Windows say “Unknown publisher”?**
+
+The app is unsigned. Download it from the [official releases](https://github.com/SilverFuel/print-circuit/releases) and check the SHA-256 there if you want to verify your copy. If your PC requires signed apps, ask your administrator.
+
+**How do I update it?**
+
+Stop sharing, close the board and wait a minute for the old copy to finish. Download and open the new file. Use the same browser profile to keep your local records. Print Circuit stores its runtime and bundled licenses under `%LOCALAPPDATA%\Print Circuit`. It does not install Node.js system-wide.
 
 **Do I need LAN Only mode?**
 
@@ -132,12 +139,20 @@ Check power and network access. Restart Print Circuit after adding printers in S
 
 ### Run from source
 
+For the source ZIP, extract the folder, install [Node.js LTS for Windows x64](https://nodejs.org/en/download) in the default folder and double-click **Start Print Circuit.cmd**. Open `public/index.html` directly to try the sample without Node.js.
+
 The Windows launcher uses the 64-bit .NET Framework 4.x C# compiler and Node.js 24 or newer. Run `node launcher/build.mjs` to build `Printroom.exe` and copy available model images from Studio. Add `--rebuild` to replace the launcher. No npm install is needed.
 
 The launcher waits for the first local browser tab to apply saved printer preferences before discovery.
 
 1. For manual startup, run `node server.mjs`, open [the local board](http://127.0.0.1:49731/) and select **Start monitoring**. Use `node server.mjs --monitor` for immediate discovery before browser preferences load.
 2. Press Ctrl+C to stop the server.
+
+### Build the Windows download
+
+Run `./launcher/package.ps1` in PowerShell on Windows. It verifies the [official Node.js archive](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt), then embeds the x64 runtime, its notices, the app license and an explicit list of dashboard files in `dist/PrintCircuit.exe`. Studio data and artwork stay out of the download. To build offline, pass `-Archive` with the path to the same official ZIP.
+
+Run `./test/package.ps1` to check startup and cache repair with a temporary profile, no system Node path and no printer connections. If you maintain a local `retired.json` exclusion list, copy it into `%LOCALAPPDATA%\Print Circuit` before switching from source to the Windows app. Keep that file private.
 
 ### Checks
 

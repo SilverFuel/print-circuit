@@ -1,4 +1,12 @@
 /* Print Circuit timing board */
+.wallmode #overview:has(.setup)>.title,#overview:has(.setup)>.toolbar,#overview:has(.setup)>.title{display:none}
+body:has(#fleet .setup) #finish{display:none}
+#fleet .blank.setup{justify-self:center;max-width:520px;padding:clamp(22px,4vw,44px);margin:7vh auto 24px;background:linear-gradient(150deg,#182a28,#171b20 55%);border:1px solid #344449;border-radius:16px}
+.blank.setup h2,.blank.setup b{color:var(--ink)}
+.blank.setup p{max-width:43ch;font-size:16px;line-height:1.6}
+.blank.setup>div{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:6px 0}
+.blank.setup .btn{min-height:44px}
+.blank.setup a{color:var(--mint);text-underline-offset:3px}
 :root{--rail:34px;--gold:#ffd566;--red:#ff6f78;--speed:"Bahnschrift","Segoe UI",sans-serif;--inset:0px}
 body{overflow-x:clip}
 body.hasRails{--inset:var(--rail);padding-top:calc(var(--rail) + env(safe-area-inset-top));padding-bottom:calc(var(--rail) + 14px + env(safe-area-inset-bottom))}

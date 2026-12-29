@@ -40,10 +40,10 @@ function listen(server,port,host) {
   });
 }
 
-export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=false) {
+export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=false,loadStudio=readStudio) {
   // The launcher waits for the first owner tab to apply hidden printers
   // before discovery. Other tabs must not replay stale preferences later.
-  const instance=token();
+  let instance=token();
   let needsPreferences=true;
   let share=null, openingShare=null;
   let windows=0, shutdownTimer, closing=false;
@@ -149,6 +149,14 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
         if(!owner || !post) return send(res,403,{});
         const data=await json(req);
         switch(req.url){
+          case '/api/recheck':
+            // First-run recovery only. Never interrupt an active fleet. The
+            // browser must restore its saved exclusions before listening.
+            if(monitor.enabled || monitor.devices.length)return send(res,409,{});
+            monitor=new Monitor(loadStudio(),monitor.transport);
+            instance=token();
+            needsPreferences=true;
+            break;
           case '/api/initialize':
             if(data.instance!==instance)return send(res,409,{});
             if(needsPreferences){
@@ -183,6 +191,10 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
 }
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
+  if(process.argv.includes('--browser')){
+    try { (await import('./launcher/artwork.mjs')).copyArtwork(); }
+    catch { console.warn('Using the built-in printer picture.'); }
+  }
   const app=createApp(undefined,process.argv.includes('--browser')?60000:0,process.argv.includes('--monitor'));
   const port=49731;
   const address='http://127.0.0.1:'+port;
