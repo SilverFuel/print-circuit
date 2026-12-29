@@ -45,8 +45,11 @@ export function studioPaths({platform=process.platform,env=process.env,applicati
       ['BambuStudio.app','Bambu Studio.app'].map(name=>join(dir,name,'Contents','Resources')));
     resources=bundles.find(dir=>existsSync(join(dir,'cert','printer.cer'))) ?? bundles[0];
   }
+  const data=env.PRINT_CIRCUIT_DATA || (mac ? join(profile,'Print Circuit') :
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA,'Print Circuit'));
   return {
     mac, resources,
+    addressFile:data && join(data,'addresses.local.json'),
     config:profile && join(profile,'BambuStudio','BambuStudio.conf'),
     retired:env.PRINT_CIRCUIT_DATA?join(env.PRINT_CIRCUIT_DATA,'retired.json'):new URL('./retired.json',import.meta.url),
   };
@@ -80,5 +83,5 @@ export function readStudio(paths=studioPaths()) {
     ca = '';
     warning ||= 'Bambu Studio’s printer certificates are unavailable. Check the Studio installation on this '+computer+'.';
   }
-  return {rows,ca,warning};
+  return {rows,ca,warning,addressFile:paths.addressFile};
 }

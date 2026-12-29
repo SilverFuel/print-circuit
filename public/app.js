@@ -558,14 +558,11 @@ function aboutLinks(){
   body.insertAdjacentHTML('beforeend','<p class="makerCredit">Print Circuit · Made by <a href="https://chamferworks.com/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Chamferworks ↗</a></p>');
 }
 function settings(){
-  const addresses=actual.devices.some(d=>d.foundIP)
-    ? '<div class="setting"><p id="ipHint" role="status">Fill blank IPs and keep the names of connected printers. Save to use them in this browser next time. Clear an IP to find that printer automatically.</p>'+action('fillIps','Use found IPs')+'</div>'
-    : '';
   const list=actual.devices.map(d=>'<div class="deviceEdit" data-row="'+d.id+'"><label class="check"><input aria-label="Monitor '+esc(d.original)+'" type="checkbox" '+(d.hidden?'':'checked')+'><span>'+esc(d.model)+'</span></label>'+
     '<input type="text" maxlength="48" placeholder="'+esc(d.original)+'" aria-label="Display name for '+esc(d.original)+'" value="'+esc(d.alias)+'">'+
     '<input type="text" maxlength="48" placeholder="Location" aria-label="Location for '+esc(d.original)+'" value="'+esc(d.location)+'">'+
-    '<input maxlength="15" inputmode="decimal" aria-label="IP address for '+esc(d.original)+'" value="'+esc(d.manual)+'" placeholder="Auto"></div>').join('');
-  modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer to hide it and stop monitoring it. If a printer is missing, enter its Local IP.</p>'+addresses+'<form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
+    '<input maxlength="15" inputmode="decimal" aria-label="IP address for '+esc(d.original)+'" value="'+esc(d.manual)+'" aria-describedby="ipHint" placeholder="'+esc(d.foundIP||'Auto')+'"></div>').join('');
+  modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer to hide it and stop monitoring it.</p><p id="ipHint">Print Circuit remembers verified IPs on this computer automatically. Leave Local IP blank to follow address changes. Type an IP only to fix a printer to that address.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
   aboutLinks();
 }
 function editLocation(){
@@ -794,23 +791,6 @@ async function doAction(a) {
     case 'reset':reset();break;
     case 'full':if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();break;
     case 'settings':settings();break;
-    case 'fillIps':{
-      if(!actual?.owner||sample||lost)break;
-      let count=0;
-      for(const row of document.querySelectorAll('#edits [data-row]')){
-        const [check,name,,ip]=row.querySelectorAll('input');
-        const d=actual.devices.find(d=>d.id===row.dataset.row);
-        if(!check.checked||ip.value.trim()||!d?.foundIP)continue;
-        ip.value=d.foundIP;
-        // A fixed address bypasses the announcements that supply printer names.
-        if(!name.value&&!d.alias&&d.foundName)name.value=d.foundName.slice(0,name.maxLength);
-        count++;
-      }
-      $('ipHint').textContent=count
-        ? 'Filled '+count+(count===1?' address.':' addresses.')+' Choose Save changes to keep them in this browser.'
-        : 'No more addresses to fill. Only connected printers with empty IPs are included.';
-      break;
-    }
     case 'recheck':
       await api('recheck',{});
       await poll();

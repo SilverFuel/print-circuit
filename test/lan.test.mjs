@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
+import os from 'node:os';
 import tls from 'node:tls';
 import { discover, subscribe } from '../lan.mjs';
 
@@ -14,11 +15,12 @@ const login = Buffer.from([0x20, 2, 0, 0]);
 const ack = Buffer.from([0x90, 3, 0, 1, 0]);
 
 test('passive discovery trusts only the private datagram source and valid announcements', t => {
+  t.mock.method(os, 'networkInterfaces', () => ({}));
   const listeners = [], found = [], errors = [], sends = [];
   t.mock.method(dgram, 'createSocket', () => {
     const socket = Object.assign(new EventEmitter(), {
       bind(port, host, ready) { this.port = port; ready(); },
-      addMembership(group) { this.group = group; },
+      addMembership(group, address) { this.group = group; this.address = address; },
       send(...args) { sends.push(args); },
       close() { this.closed = true; }
     });
@@ -28,6 +30,7 @@ test('passive discovery trusts only the private datagram source and valid announ
   const stop = discover(value => found.push(value), error => errors.push(error));
   assert.deepEqual(listeners.map(s => s.port), [2021, 1990]);
   assert.ok(listeners.every(s => s.group === '239.255.255.250'));
+  assert.ok(listeners.every(s => s.address === undefined));
   const packet = ['NOTIFY * HTTP/1.1', 'LOCATION: 10.0.0.99',
     'NT: urn:bambulab-com:device:3dprinter:1', 'USN: ' + serial,
     'DevName.bambu.com: <Bench>\u202e  2', 'devmodel.bambu.com: C12', ''].join('\r\n');
@@ -53,6 +56,7 @@ test('passive discovery trusts only the private datagram source and valid announ
 });
 
 test('discovery retries group membership, isolates errors and cancels all retries on stop', t => {
+  t.mock.method(os, 'networkInterfaces', () => { throw Error('Network is down'); });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let attempts = 0, joins = 0;
   const sockets = [], warnings = [];
@@ -85,6 +89,44 @@ test('discovery retries group membership, isolates errors and cancels all retrie
   t.mock.timers.tick(60000);
   assert.equal(attempts, 3);
   assert.ok(sockets.every(s => s.closed));
+});
+
+test('one SSDP listener joins every private IPv4 interface and tolerates an unavailable adapter', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let online = false;
+  const ethernet = '192.168.10.2', wifi = '10.1.2.3', tunnel = '172.16.0.2';
+  const interfaces = t.mock.method(os, 'networkInterfaces', () => ({
+    virtual: [{ address: '172.20.1.2', internal: true }, { address: '::1' }, { address: '8.8.8.8' }],
+    wired: [{ address: ethernet }, { address: ethernet }],
+    wireless: online ? [{ address: wifi }] : [],
+    vpn: online ? [{ address: tunnel }] : []
+  }));
+  const bindings = [], joins = [], changes = [], sends = [];
+  t.mock.method(dgram, 'createSocket', () => Object.assign(new EventEmitter(), {
+    bind(port, host, ready) { bindings.push(port); this.port = port; ready(); },
+    addMembership(group, address) {
+      joins.push([this.port, group, address]);
+      if (address === ethernet || address === tunnel) throw Error('Adapter unavailable');
+    },
+    send(...args) { sends.push(args); },
+    close() {}
+  }));
+  const stop = discover(assert.fail, (message, port) => changes.push([message, port]));
+  t.after(stop);
+  assert.equal(changes[0][1], 1990);
+  assert.match(changes[0][0], /broadcasts/);
+  online = true;
+  t.mock.timers.tick(5000);
+  t.mock.timers.tick(30000);
+  assert.equal(interfaces.mock.callCount(), 2);
+  assert.deepEqual(bindings, [2021, 1990]);
+  const group = '239.255.255.250';
+  assert.deepEqual(joins, [
+    [2021, group, undefined], [1990, group, ethernet],
+    [1990, group, ethernet], [1990, group, wifi], [1990, group, tunnel]
+  ]);
+  assert.deepEqual(changes.slice(1), [['', 1990]]);
+  assert.deepEqual(sends, []);
 });
 
 function fakePrinter(t, options = {}) {

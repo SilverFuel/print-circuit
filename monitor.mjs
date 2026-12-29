@@ -1,12 +1,8 @@
-import {isIPv4} from 'node:net';
+import {AddressBook,localIP} from './addresses.mjs';
 import {discover, subscribe} from './lan.mjs';
 import {Telemetry} from './telemetry.mjs';
 
-export function localIP(ip) {
-  if (typeof ip !== 'string' || !isIPv4(ip)) return false;
-  const [a,b] = ip.split('.').map(Number);
-  return a===10 || (a===192 && b===168) || (a===172 && b>=16 && b<32);
-}
+export {localIP};
 
 // A browser may miss an entire session between polls. Keep only the validated
 // meter and its original receipt time, separate from each new live session.
@@ -21,6 +17,7 @@ export class Monitor {
   constructor(studio,transport={discover,subscribe}) {
     this.studio = studio;
     this.transport=transport;
+    this.addresses=new AddressBook(!studio.warning && studio.addressFile,studio.rows);
     this.devices=studio.rows.map(row=>({row, status:'saved', automatic:'', manual:'', alias:'', location:'', hidden:false, failures:0, discoveredName:''}));
     this.alerts=new Map();
     this.enabled=false;
@@ -33,10 +30,12 @@ export class Monitor {
     this.syncDiscovery();
   }
 
-  // Release both ports for other apps once every visible printer is accounted
-  // for. A dropped automatic connection starts discovery again.
+  // Try known addresses before competing with Studio for UDP. Keep a running
+  // listener until the last pending connection has verified its identity.
   syncDiscovery() {
-    if(!this.enabled || !this.devices.some(d=>!d.hidden && !d.manual && d.status!=='connected')) {
+    const needsDiscovery=d=>!d.hidden && !d.manual && d.status!=='connected' &&
+      d.status!=='saved' && (d.status!=='connecting' || this.stopDiscovery);
+    if(!this.enabled || !this.devices.some(needsDiscovery)) {
       this.stopDiscovery?.();
       this.stopDiscovery=null;
       this.alerts.clear();
@@ -46,7 +45,13 @@ export class Monitor {
     this.stopDiscovery=this.transport.discover(({serial,ip,name})=>{
       const d=this.devices.find(p=>p.row.serial===serial);
       if(!this.enabled || !d || d.hidden || d.manual || !localIP(ip))return;
-      if (d.status==='connected' || d.status==='connecting') return;
+      if (d.status==='connected') return;
+      name=this.addresses.printerName(name);
+      if (d.status==='connecting' && ip!==d.automatic) {
+        // A new DHCP address can arrive before the old connection times out.
+        d.pending={ip,name};
+        return;
+      }
       d.announcedName=name;
       if (ip===d.automatic) return;
       d.automatic=ip;
@@ -61,6 +66,7 @@ export class Monitor {
     clearTimeout(d.retry);
     d.stop?.();
     d.stop=null;
+    d.pending=null;
     d.generation=(d.generation||0)+1;
     d.status='saved';
     d.reason='';
@@ -72,6 +78,13 @@ export class Monitor {
   connect(d) {
     this.disconnect(d);
     if (!this.enabled || d.hidden) return;
+    if(!d.manual && !d.automatic) {
+      const saved=this.addresses.entries.get(d.row.id);
+      if(saved) {
+        d.automatic=saved.ip;
+        d.discoveredName=saved.name;
+      }
+    }
     const ip=d.manual || d.automatic;
     if(!ip) {d.status='searching';return;}
     const generation=d.generation;
@@ -87,11 +100,23 @@ export class Monitor {
         d.status=status;
         d.reason=reason;
         d.since=Date.now();
-        if(status==='connected' && ip===d.automatic && d.announcedName && !d.announcedName.includes(d.row.serial)) {
-          d.discoveredName=d.announcedName;
+        if(status==='connected' && !d.manual) {
+          // subscribe reports connected only after TLS, login and SUBACK.
+          d.pending=null;
+          d.discoveredName=d.announcedName || d.discoveredName;
+          this.addresses.remember(d.row.id,ip,d.discoveredName);
         }
         if(status==='disconnected') {
-          const delay=/refused|certificat/i.test(reason)?300000:Math.min(60000,3000*2**Math.min(5,d.failures++));
+          if(!d.manual && /certificat/i.test(reason) && this.addresses.entries.get(d.row.id)?.ip===ip) {
+            this.addresses.forget(d.row.id);
+            d.automatic='';
+          }
+          let delay=/refused|certificat/i.test(reason)?300000:Math.min(60000,3000*2**Math.min(5,d.failures++));
+          if(!d.manual && d.pending) {
+            d.automatic=d.pending.ip;
+            d.announcedName=d.pending.name;
+            delay=0;
+          }
           d.retry=setTimeout(()=>this.connect(d),delay);
           d.retry.unref();
         }
@@ -106,6 +131,7 @@ export class Monitor {
     for (const d of this.devices) {
       this.disconnect(d);
       d.automatic='';
+      d.announcedName='';
       d.failures=0;
     }
   }
@@ -124,6 +150,11 @@ export class Monitor {
       const sameConnection=d.status==='connected' && (d.manual||d.automatic)===(manual||d.automatic);
       const changed=d.hidden!==hidden || (d.manual!==manual && !sameConnection);
       Object.assign(d,{alias,manual,hidden,location});
+      if(hidden) {
+        this.addresses.forget(d.row.id);
+        d.automatic='';
+        d.announcedName='';
+      }
       if(changed) {d.failures=0;this.connect(d);}
     }
     this.syncDiscovery();
@@ -167,6 +198,8 @@ export class Monitor {
         ...(connection==='live' ? data : {state:'unknown'})
       };
     });
-    return {owner,enabled:this.enabled,warning:this.studio.warning || [...this.alerts.values()].join(' '), devices};
+    const warnings=[...this.alerts.values()];
+    if(owner && this.enabled && this.addresses.warning)warnings.push(this.addresses.warning);
+    return {owner,enabled:this.enabled,warning:this.studio.warning || warnings.join(' '), devices};
   }
 }

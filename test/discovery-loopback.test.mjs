@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
+import os from 'node:os';
 import { EventEmitter, once } from 'node:events';
 import { discover } from '../lan.mjs';
 
@@ -17,6 +18,7 @@ test('a busy discovery port recovers without interrupting the other listener', {
   // Exercise native binding with the app's real socket options. Keep everything
   // on loopback and never join a multicast group or transmit a packet.
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(os, 'networkInterfaces', () => ({}));
   t.mock.method(dgram, 'createSocket', options => {
     const socket = createSocket(options);
     const bind = socket.bind.bind(socket);

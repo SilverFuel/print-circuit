@@ -2,6 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
 import { isIPv4 } from 'node:net';
+import os from 'node:os';
 import tls from 'node:tls';
 
 function privateAddress(ip) {
@@ -58,6 +59,19 @@ function discoveryWarning(port, error, multicast) {
     ' Retrying automatically. You can also enter a Local IP in Settings.';
 }
 
+// The default route may go through a VPN instead of the printer's LAN.
+// Join the SSDP group on each private adapter using the same bound socket.
+function multicastInterfaces(port) {
+  if (port === 1990) {
+    try {
+      const addresses = new Set(Object.values(os.networkInterfaces()).flat()
+        .filter(a => !a.internal && privateAddress(a.address)).map(a => a.address));
+      if (addresses.size) return addresses;
+    } catch { /* Interface enumeration may fail while the network is down. */ }
+  }
+  return [undefined]; // The OS chooses the interface.
+}
+
 // One blocked port must not interrupt the other listener or any live session.
 function listen(port, onFound, onWarning) {
   let current, timer, stopped = false, warning = '';
@@ -87,10 +101,16 @@ function listen(port, onFound, onWarning) {
     }
     function join() {
       if (stopped || current !== socket) return;
-      // Keep accepting LAN broadcasts if the multicast join needs a retry.
-      try { socket.addMembership('239.255.255.250'); }
-      catch (error) { retry(error, join); return; }
-      report('');
+      let joined = false, lastError;
+      for (const address of multicastInterfaces(port)) {
+        try {
+          socket.addMembership('239.255.255.250', address);
+          joined = true;
+        } catch (error) { lastError = error; }
+      }
+      // Keep accepting broadcasts and retry only if every interface failed.
+      if (joined) report('');
+      else retry(lastError, join);
     }
     try {
       socket = current = dgram.createSocket({ type: 'udp4', reuseAddr: true });
