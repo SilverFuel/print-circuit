@@ -29,7 +29,7 @@ Keep the file wherever you like and double-click it again next time.
 
 Use a Mac or Windows PC on the same private network as your printers. Print Circuit reads the printers saved in [Bambu Studio](https://bambulab.com/en/download/studio) on that computer. On Mac, keep Bambu Studio in Applications. If the list is empty, open each printer in Studio’s **Device** tab and select **Check again** in Print Circuit. You can leave Bambu Handy connected. Print Circuit only listens.
 
-**Already running Bambu Studio?** Leave it open. Print Circuit automatically remembers printers it has connected to on this computer. Next time it tries those addresses first. You don’t need to save anything.
+**Already running Bambu Studio?** Leave it open. On first launch, Print Circuit tries any local IP addresses Studio has saved for your printers. Studio doesn’t save every address it discovers, so Print Circuit also listens for printers on your network. Once it connects, it remembers the verified address on this computer.
 
 **Just looking?** Choose **Try the sample room** on the welcome screen or **Settings → Sample preview** on the board. **Exit preview** takes you back to your printers.
 
@@ -150,13 +150,15 @@ Check power and network access. Restart Print Circuit after adding printers in S
 
 **Some printers connect, but I see a UDP warning.**
 
-1. Give new printers time to announce themselves. Print Circuit listens on two ports and retries a busy one every five seconds. Printers with known addresses can connect even if both ports are busy.
+1. Give new printers time to announce themselves. Print Circuit retries a busy port every five seconds. While it waits, it checks for addresses saved in Studio for printers already on the board. A known address works even if both discovery ports are busy.
 2. If access is denied on Mac, check [System Settings → Privacy & Security → Local Network](https://support.apple.com/guide/mac-help/mchla4f49138/mac). Allow Print Circuit if listed.
-3. If a new printer or one with a changed address is still missing, another app may be blocking discovery. After any file transfers finish, quit Studio or OrcaSlicer briefly (**⌘Q** on Mac). Leave Print Circuit open. Once it connects, you can reopen Studio.
+3. If Studio hasn’t saved the address and the printer is still missing, you can keep Studio open. Find the IP on the printer’s network screen, enter it under **Settings → Local IP** in Print Circuit and choose **Save changes**. If Studio offers its own IP prompt, you can enter it there instead. Print Circuit checks for saved changes without a restart.
 
 **Where are the addresses saved?**
 
 Print Circuit remembers the last verified automatic address and printer name in `addresses.local.json` under `~/Library/Application Support/Print Circuit` on Mac or `%LOCALAPPDATA%\Print Circuit` on Windows. This file stays on the computer and contains no access codes. Hiding a printer removes its automatic address. Uncheck returned printers under **Settings → Save changes**.
+
+Fixed addresses take priority. Otherwise Print Circuit tries the last address it verified, then Studio’s saved address if available. It checks the printer’s certificate before sending its access code and waits for a successful connection before remembering the address. It never edits Studio’s files.
 
 **Local IP** shows automatic addresses in faint text. Typing an address fixes it in that browser. If you used **Use found IPs** in 0.2.1, your fixed addresses still work. To let Print Circuit follow a changed address, clear that field and save.
 

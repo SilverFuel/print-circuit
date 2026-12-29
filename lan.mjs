@@ -53,7 +53,7 @@ function discoveryWarning(port, error, multicast) {
     return prefix + ' access denied. ' + help + ' Retrying automatically.';
   }
   if (!multicast && error?.code === 'EADDRINUSE') {
-    return prefix + ' is busy. If printers are missing, finish any transfers and quit other printer apps. Retrying automatically.';
+    return prefix + ' is busy. Checking Studio for saved addresses. For a missing printer, use Settings → Local IP.';
   }
   return prefix + (multicast ? ' is receiving broadcasts only.' : ' is unavailable.') +
     ' Retrying automatically. You can also enter a Local IP in Settings.';

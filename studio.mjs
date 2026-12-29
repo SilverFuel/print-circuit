@@ -1,7 +1,8 @@
-import {existsSync,readFileSync} from 'node:fs';
+import {existsSync,readFileSync,statSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {localIP} from './addresses.mjs';
 
 // Prefixes from Bambu Studio's printer definitions. No serial or access code
 // leaves the process. The hashed identifier keeps names stable across runs.
@@ -20,7 +21,10 @@ export function parseStudio(text, retired = new Set()) {
     const model = models[serial.slice(0,3)] ?? 'Printer';
     const id = createHash('sha256').update('printroom-device/' + serial).digest('hex').slice(0,18);
     if (retired.has(id)) continue;
-    rows.push({id,serial,code,model});
+    // Studio's Enter IP dialog saves ip_address by device ID. Devices it
+    // discovered automatically may have no entry. Treat it only as a hint.
+    const ip=config.ip_address?.[serial];
+    rows.push({id,serial,code,model,...(localIP(ip)?{studioIP:ip}:{})});
   }
   const order = ['H3C','H2C','H2S','P3C','X1C','A2L','P1P','A1'];
   const rank = m => order.indexOf(m) < 0 ? 100 : order.indexOf(m);
@@ -55,8 +59,33 @@ export function studioPaths({platform=process.platform,env=process.env,applicati
   };
 }
 
+// Studio replaces the profile on save. Check the file's metadata before
+// reading it again, and never add devices or change credentials mid-session.
+function revision(path) {
+  const s=statSync(path,{bigint:true});
+  return [s.ino,s.mtimeNs,s.ctimeNs,s.size].join('/');
+}
+
+function addressUpdates(path,rows,version) {
+  return () => {
+    try {
+      const next=revision(path);
+      if(next===version)return;
+      const current=new Map(parseStudio(readFileSync(path,'utf8')).map(row=>[row.id,row]));
+      const hints=new Map();
+      for(const row of rows) {
+        const match=current.get(row.id);
+        if(match?.code===row.code && match.studioIP)hints.set(row.id,match.studioIP);
+      }
+      version=next;
+      return hints;
+    } catch { /* The next check can pick up a save still in progress. */ }
+  };
+}
+
 export function readStudio(paths=studioPaths()) {
   let rows = [], ca = '', warning = '';
+  let updatedIPs;
   const computer=paths.mac?'Mac':'PC';
   // A new installation has no local exclusions. Never ignore a broken list.
   let retired = new Set();
@@ -71,7 +100,9 @@ export function readStudio(paths=studioPaths()) {
     }
   }
   try {
+    const version=revision(paths.config);
     rows=parseStudio(readFileSync(paths.config,'utf8'),retired);
+    updatedIPs=addressUpdates(paths.config,rows,version);
     if (!rows.length) warning = 'Bambu Studio has no saved printers on this '+computer+'.';
   } catch {
     warning = 'Print Circuit couldn’t find a readable Bambu Studio profile on this '+computer+'.';
@@ -83,5 +114,5 @@ export function readStudio(paths=studioPaths()) {
     ca = '';
     warning ||= 'Bambu Studio’s printer certificates are unavailable. Check the Studio installation on this '+computer+'.';
   }
-  return {rows,ca,warning,addressFile:paths.addressFile};
+  return {rows,ca,warning,addressFile:paths.addressFile,updatedIPs};
 }

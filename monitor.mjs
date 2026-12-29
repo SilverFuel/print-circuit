@@ -18,7 +18,7 @@ export class Monitor {
     this.studio = studio;
     this.transport=transport;
     this.addresses=new AddressBook(!studio.warning && studio.addressFile,studio.rows);
-    this.devices=studio.rows.map(row=>({row, status:'saved', automatic:'', manual:'', alias:'', location:'', hidden:false, failures:0, discoveredName:''}));
+    this.devices=studio.rows.map(row=>({row, studioIP:row.studioIP, status:'saved', automatic:'', manual:'', alias:'', location:'', hidden:false, failures:0, discoveredName:''}));
     this.alerts=new Map();
     this.enabled=false;
   }
@@ -26,8 +26,35 @@ export class Monitor {
   start() {
     if (this.enabled || this.studio.warning) return;
     this.enabled=true;
+    this.refreshStudio();
     for(const d of this.devices) if(!d.hidden && d.status==='saved') this.connect(d);
     this.syncDiscovery();
+  }
+
+  refreshStudio() {
+    if(!this.enabled)return;
+    const updates=this.studio.updatedIPs?.();
+    if(!updates)return;
+    for(const d of this.devices) {
+      const ip=updates.get(d.row.id);
+      if(ip===d.studioIP)continue;
+      d.studioIP=ip;
+      if(d.status!=='saved' && ip)this.offerAddress(d,ip);
+    }
+  }
+
+  // Neither a profile edit nor a broadcast can interrupt an active printer.
+  offerAddress(d,ip,name) {
+    if(!this.enabled || !d || d.hidden || d.manual || d.status==='connected' || !localIP(ip))return;
+    name=this.addresses.printerName(name);
+    if(d.status==='connecting' && ip!==d.automatic) {
+      d.pending={ip,name};
+      return;
+    }
+    d.announcedName=name;
+    if(ip===d.automatic)return;
+    d.automatic=ip;
+    this.connect(d);
   }
 
   // Try known addresses before competing with Studio for UDP. Keep a running
@@ -36,26 +63,19 @@ export class Monitor {
     const needsDiscovery=d=>!d.hidden && !d.manual && d.status!=='connected' &&
       d.status!=='saved' && (d.status!=='connecting' || this.stopDiscovery);
     if(!this.enabled || !this.devices.some(needsDiscovery)) {
+      clearInterval(this.studioTimer);
       this.stopDiscovery?.();
       this.stopDiscovery=null;
       this.alerts.clear();
       return;
     }
     if(this.stopDiscovery)return;
+    if(this.studio.updatedIPs) {
+      this.studioTimer=setInterval(()=>this.refreshStudio(),5000);
+      this.studioTimer.unref();
+    }
     this.stopDiscovery=this.transport.discover(({serial,ip,name})=>{
-      const d=this.devices.find(p=>p.row.serial===serial);
-      if(!this.enabled || !d || d.hidden || d.manual || !localIP(ip))return;
-      if (d.status==='connected') return;
-      name=this.addresses.printerName(name);
-      if (d.status==='connecting' && ip!==d.automatic) {
-        // A new DHCP address can arrive before the old connection times out.
-        d.pending={ip,name};
-        return;
-      }
-      d.announcedName=name;
-      if (ip===d.automatic) return;
-      d.automatic=ip;
-      this.connect(d);
+      this.offerAddress(this.devices.find(p=>p.row.serial===serial),ip,name);
     },(msg,port)=>{
       if(msg)this.alerts.set(port,msg);
       else this.alerts.delete(port);
@@ -83,6 +103,10 @@ export class Monitor {
       if(saved) {
         d.automatic=saved.ip;
         d.discoveredName=saved.name;
+        // The last verified address wins. Try Studio's alternative on failure.
+        if(localIP(d.studioIP) && d.studioIP!==saved.ip)d.pending={ip:d.studioIP};
+      } else if(localIP(d.studioIP)) {
+        d.automatic=d.studioIP;
       }
     }
     const ip=d.manual || d.automatic;
@@ -107,14 +131,16 @@ export class Monitor {
           this.addresses.remember(d.row.id,ip,d.discoveredName);
         }
         if(status==='disconnected') {
-          if(!d.manual && /certificat/i.test(reason) && this.addresses.entries.get(d.row.id)?.ip===ip) {
-            this.addresses.forget(d.row.id);
+          if(!d.manual && /certificat/i.test(reason)) {
+            if(this.addresses.entries.get(d.row.id)?.ip===ip)this.addresses.forget(d.row.id);
+            if(d.studioIP===ip)d.studioIP=undefined;
             d.automatic='';
           }
           let delay=/refused|certificat/i.test(reason)?300000:Math.min(60000,3000*2**Math.min(5,d.failures++));
           if(!d.manual && d.pending) {
             d.automatic=d.pending.ip;
             d.announcedName=d.pending.name;
+            d.pending=null;
             delay=0;
           }
           d.retry=setTimeout(()=>this.connect(d),delay);
