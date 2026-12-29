@@ -90,13 +90,23 @@
     store.setItem(ledgerKey, JSON.stringify(sent.concat(batch.map(e => ({id:e.id, failed:e.failed, at:now})))));
   }
 
-  function observe(devices) {
+  function observe(devices, allowed) {
     const current = new Map();
     const active = enabled();
     for (const d of devices) {
       if (d.hidden || d.connection !== 'live' || !d.state || d.state === 'unknown') continue;
       const event = issue(d);
       current.set(d.id, event);
+      // Keep the baseline even when muted. Re-enabling must never replay a
+      // dismissed incident, including one queued during the quiet period.
+      if (active && event && allowed) {
+        let permitted = false;
+        try { permitted = allowed(d); } catch { /* A broken preference stays quiet. */ }
+        if (!permitted) {
+          pending.delete(d.id);
+          continue;
+        }
+      }
       const old = previous.get(d.id);
       // Establish a separate baseline for every printer, including reconnects.
       if (active && event && previous.has(d.id) &&

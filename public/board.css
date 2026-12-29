@@ -245,3 +245,24 @@ dialog:has(#edits){width:min(740px,100% - 24px)}
 .arranging :is(.grid,.wall) .identity{padding-left:51px;pointer-events:none}
 .arranging .wall.short .placeName{margin-left:50px;max-width:calc(100% - 50px)}
 @media(max-width:610px){.arranging .list .card .identity{padding-left:52px}}
+
+.hasRails.noTop{padding-top:0;--inset:0px}.hasRails.noBottom{padding-bottom:0}
+.rail.advisories{background:#4b3718}.advisories .alertTag,.advisories .motion{background:#664717}
+.rail.advisories .bulletin::before{background:var(--gold)}
+.card .job .advice,.advice svg,.warning.advice{color:var(--gold)}
+.warning.advice{background:#332919;border-color:#71572b}
+.incidentRow{display:flex;align-items:center;gap:12px}.incidentRow .incident{min-width:0;flex:1}
+.incidentRow .btn{font-size:13px}
+.noticeSettings fieldset{border:0;margin:20px 0 0;padding:0;min-width:0}
+.noticeSettings fieldset:disabled{opacity:.55}
+.noticeSettings legend,.noticeSettings h3{font-size:15px;font-weight:630;color:var(--mint)}
+.noticeSettings h3{padding:14px 0 5px}
+.noticeSettings .btn{display:block;margin-top:10px;color:var(--ink)}
+.noticePair{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.noticeSetting{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px;min-height:41px;border-bottom:1px solid #343940;cursor:pointer}
+.noticeSetting input[type=checkbox]{appearance:none;border:0;background:#4a525e;border-radius:24px;position:relative;width:39px;height:22px;cursor:pointer;flex:none}
+.noticeSetting input::before{content:"";position:absolute;left:3px;top:3px;background:#e1e6e8;border-radius:50%;width:16px;height:16px;transition:transform .18s}
+.noticeSetting input:checked{background:var(--mint)}
+.noticeSetting input:checked::before{transform:translateX(17px);background:#112721}
+.noticeSettings>.noticeSetting{font-weight:630;font-size:17px;border:0}
+@media(max-width:440px){.noticePair{gap:12px}.noticeSetting{font-size:14px}.noticeSettings>.noticeSetting{font-size:15px}.noticePair .noticeSetting{font-size:13px;gap:5px}}

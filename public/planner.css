@@ -1,0 +1,104 @@
+/* Planner lives inside the dashboard's workshop dialog. */
+.cplan {
+  --blue:#86bfff;
+  --warn:#ffbe74;
+  color:var(--ink);
+  font-size:14px;
+  min-width:0;
+  container-type:inline-size;
+  font-variant-numeric:tabular-nums;
+}
+.cplan :is(.cp-head,.cp-end,.cp-days,.cp-info,.cp-key) { display:flex;align-items:center;flex-wrap:wrap;gap:8px }
+.cplan .cp-head { justify-content:space-between;margin:8px 0 14px;gap:12px }
+.cplan h3 { font-size:18px;font-weight:650;letter-spacing:-.35px }
+.cplan :is(p,small,.cp-summary,.cp-key,.cp-count,.cp-info) { color:#aeb9c6;font-size:13px;line-height:1.5 }
+.cplan button,.cplan input,.cplan select {
+  border:1px solid #38424e;
+  background:#212730;
+  padding:8px 12px;
+  border-radius:8px;
+  text-align:center;
+  min-height:38px;
+  font-weight:550;
+  max-width:100%;
+}
+.cplan :is(input,select) { display:block;background:#101419;width:100%;text-align:left;font-weight:400;color:#f0f4f8;margin-top:5px }
+.cplan button:hover,.cplan summary:hover { background:#2c3740 }
+.cplan button.cp-primary { background:var(--mint);color:#0c2920;border-color:transparent;font-weight:700 }
+.cplan button.cp-primary:hover { background:#8af3cb }
+.cplan button:disabled { opacity:.6;cursor:progress }
+.cplan .cp-form {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;
+  border:1px solid #38584e;background:#17231f;border-radius:12px;padding:16px;margin-bottom:16px;
+  scroll-margin-top:95px;
+}
+.cplan label { min-width:0;font-size:13px;color:#c8d4d2;align-self:end }
+.cplan input[type=file] { padding:6px;font-size:13px }
+.cplan input::file-selector-button { color:#cde4db;background:#254339;border:0;padding:4px 8px;border-radius:4px;cursor:pointer }
+.cplan input[readonly] { color:var(--dim) }
+.cplan .cp-wide { grid-column:span 2 }
+.cplan .cp-all { grid-column:1/-1 }
+.cplan .cp-end { justify-content:flex-end;gap:6px }
+.cplan .cp-days { margin-bottom:12px;gap:6px }
+.cplan .cp-days [aria-pressed=true] { color:var(--mint);background:#18382f;border-color:#376554 }
+.cplan .cp-days input { width:auto;max-width:55%;margin:0 }
+.cplan :is(.cp-prev,.cp-next) { font-size:22px;line-height:1;width:38px;padding:0;text-align:center }
+.cplan .cp-summary { margin-left:auto }
+.cplan :is(.cp-board,details) { border:1px solid #323a45;background:#13171c;border-radius:12px;overflow:hidden }
+.cplan .cp-lane { display:grid;grid-template-columns:clamp(112px,20%,170px) minmax(0,1fr);align-items:stretch }
+.cplan .cp-lane+.cp-lane { border-top:1px solid #252d35 }
+.cplan .cp-lane>div:first-child { padding:6px 12px;line-height:1.3 }
+.cplan .cp-lane :is(b,small) { display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.cplan .cp-lane small { font-size:11px }
+.cplan .cp-axis { background:#1e252e;padding:8px 12px;color:#aab5c2;font-size:12px }
+.cplan .cp-axis div { display:flex;justify-content:space-between }
+.cplan .cp-track {
+  position:relative;overflow:hidden;
+  background:repeating-linear-gradient(to right,#2c3440 0 1px,transparent 1px 25%);
+}
+.cplan .cp-track i { position:absolute;inset:0 auto 0 0;border-left:1px dashed #e2e9f7cc;pointer-events:none }
+.cplan .cp-block {
+  display:block;position:absolute;top:7px;bottom:7px;min-width:2px;min-height:0;
+  border:0;border-radius:5px;background:#61dcad;color:#0a2921;
+  padding:0;text-indent:7px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:12px;font-weight:700;line-height:32px;
+  box-shadow:inset -1px 0 #13171c;
+}
+.cplan .cp-block:hover { background:#97f9d1 }
+.cplan .cp-block:focus-visible { outline-offset:-2px;outline-color:white }
+.cplan .cp-active,.cplan .cp-key span:first-child:before { background:var(--blue);color:#122c48 }
+.cplan .cp-late,.cplan .cp-key span:last-child:before { background:var(--warn);color:#462e12 }
+.cplan .cp-key { gap:6px 16px;margin:9px 0 22px;font-size:12px }
+.cplan .cp-key span:before { content:"";display:inline-block;width:9px;height:9px;background:var(--mint);margin-right:6px;border-radius:2px }
+.cplan .cp-orders,.cplan .cp-copy { display:grid;gap:9px }
+.cplan :is(.cp-board>p,.cp-orders>p) { padding:14px;border:1px dashed #37414e;border-radius:10px }
+.cplan details { scroll-margin-top:88px;min-width:0 }
+.cplan summary { cursor:pointer;background:#1d242c;padding:14px 12px;overflow-wrap:anywhere }
+.cplan summary span { margin-left:15px;color:#bfcad5;font-size:13px }
+.cplan .cp-info,.cplan .cp-copy { padding:9px 12px;border-top:1px solid #28313a }
+.cplan .cp-info>span:first-child { margin-right:auto }
+.cplan .cp-progress { height:3px;background:#2a3441 }
+.cplan .cp-progress i { display:block;height:100%;background:var(--mint) }
+.cplan .cp-copy { grid-template-columns:32px minmax(0,1fr) auto;align-items:center }
+.cplan .cp-copy select { width:min(100%,310px);margin:0 0 3px }
+.cplan .cp-copy small { display:block;overflow-wrap:anywhere }
+.cplan .cp-copy strong { color:var(--dim) }
+.cplan .cp-warn,.cplan .cp-error { color:var(--warn) }
+.cplan .cp-error:not(:empty) { margin:10px 0 }
+@container (max-width:700px) {
+  .cplan .cp-form { grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:10px }
+  .cplan .cp-summary { flex-basis:100% }
+  .cplan .cp-copy { grid-template-columns:28px minmax(0,1fr) }
+  .cplan .cp-copy .cp-end { grid-column:1/-1 }
+  .cplan summary span { display:block;margin:4px 0 0 16px }
+  .cplan :is(input,select) { font-size:16px;padding:7px }
+  .cplan button:not(.cp-block) { min-height:42px;padding:7px 10px }
+  .cplan .cp-days { gap:4px }
+  .cplan .cp-days input { max-width:calc(100% - 90px) }
+  .cplan .cp-lane>div:first-child { padding:6px }
+}
+@container (max-width:355px) {
+  .cplan .cp-form { grid-template-columns:minmax(0,1fr) }
+  .cplan .cp-wide { grid-column:auto }
+  .cplan .cp-days input { font-size:14px }
+}

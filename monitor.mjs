@@ -104,6 +104,12 @@ export class Monitor {
   snapshot(owner=true,now=Date.now()) {
     const devices=this.devices.filter(d=>owner || !d.hidden).map(d=>{
       const data=d.telemetry?.snapshot(now);
+      // Roll links belong only to the owner. Shared screens show plain AMS data.
+      if (!owner && data) {
+        delete data.lifetimeHours;
+        delete data.lifetimeAt;
+        for(const unit of data.units||[])for(const slot of unit.slots)delete slot.tag;
+      }
       const reading=d.telemetry?.readingAt;
       const age=reading == null? null : Math.max(0,now-reading);
       let connection=d.status;

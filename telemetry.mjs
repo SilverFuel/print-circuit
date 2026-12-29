@@ -1,6 +1,7 @@
 // One instance per LAN MQTT session. Only project known print fields. Reports
 // are deltas, so the absence of a field is different from an explicit zero.
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 
 const states = new Map([
   ['RUNNING', 'printing'], ['PAUSE', 'paused'], ['IDLE', 'idle'],
@@ -144,6 +145,13 @@ function updateSlot(previous, tray) {
     if (material !== slot.material && slot.material) slot = emptySlot()
     slot.material = material
   }
+  if ('tag_uid' in tray) {
+    const id = tray.tag_uid
+    if (typeof id === 'string' && /^[a-f0-9]{8,32}$/i.test(id) && !/^0+$/.test(id)) {
+      // A stable local alias lets a roll follow a slot change. Never forward a raw RFID.
+      slot.tag = createHash('sha256').update('roll/'+id.toUpperCase()).digest('hex').slice(0,24)
+    } else delete slot.tag
+  }
   if ('tray_color' in tray) {
     const color = tray.tray_color
     slot.color = typeof color === 'string' && /^[\da-f]{6}(?:[\da-f]{2})?$/i.test(color)
@@ -182,6 +190,7 @@ class Filaments {
       if (info !== null) unit.type = info & 15
       // 'humidity' is an index (1–5). Only humidity_raw is a percentage.
       if ('humidity_raw' in data) unit.humidity = integer(data.humidity_raw, 100, 1)
+      if ('temp' in data) unit.temperature = number(data.temp, 150, -30)
       for (const zone of rows(data.zone_info)) {
         const zoneId = integer(zone.zone_id, 15)
         if (zoneId !== null && 'humidity_raw' in zone) {
@@ -227,10 +236,12 @@ class Filaments {
       name: unit.type === 6 ? 'AMS 3H' : unit.type === 7 ? 'AMS 3P'
         : id >= 128 ? 'AMS HT ' + (id - 127) : 'AMS ' + (id + 1),
       humidity: unit.humidity,
+      ...(unit.temperature != null ? {temperature:unit.temperature} : {}),
       zones: [...unit.zones].sort(byId).map(([index, humidity]) => ({ name: 'Z' + (index + 1), humidity })),
       slots: [...unit.slots].sort(byId).map(([index, slot]) => ({
         number: index + 1, material: slot.material, color: slot.color,
         remaining: slot.remaining, empty: slot.empty,
+        ...(slot.tag && !slot.empty ? {tag:slot.tag} : {}),
         active: !slot.empty && !slot.conflict && source === id * 256 + index,
       })),
     }))
@@ -378,6 +389,14 @@ export class Telemetry {
     const s = this.#status
     let changed = this.#updateJob(p)
     if (changed) this.jobAt=now
+    // Device meter in hours. Never use a job duration, a stage's total_time,
+    // uptime, or time spent connected. Many reports contain only changes.
+    const hours = integer(p.printer?.print_time, 1_000_000)
+    if (hours !== null) {
+      s.lifetimeHours = hours
+      s.lifetimeAt = now
+      changed = true
+    }
     if (s.minutes === null) this.estimateAt=null
     else if (integer(p.mc_remaining_time, 1_000_000) !== null) this.estimateAt=now
     changed = updateHeat(s.nozzle, p, 'nozzle', 500) || changed
@@ -387,6 +406,14 @@ export class Telemetry {
     }
     changed = this.#tools.update(p.device) || changed
     changed = this.#filaments.update(p.ams) || changed
+    for (const [field,name] of [['cooling_fan_speed','Part'],['big_fan1_speed','Auxiliary'],['big_fan2_speed','Chamber'],['heatbreak_fan_speed','Hotend']]) {
+      if (!(field in p)) continue
+      const level = integer(p[field],15)
+      if (level === null) { if (s.fans) delete s.fans[name]; continue }
+      s.fans ??= {}
+      s.fans[name] = level
+      changed = true
+    }
     const speed = integer(p.spd_lvl, 4, 1)
     if (speed !== null) {
       s.speed = speeds[speed]

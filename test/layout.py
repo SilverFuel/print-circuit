@@ -84,11 +84,19 @@ def navigate(page):
       return img.getAttribute('src')==='printer.svg' && img.complete && img.naturalWidth>0;
     }""")
     page.locator('[data-filter="attention"]').click()
-    assert page.locator('.card').count() == 1
-    page.locator('.card').first.click()
-    assert page.locator('.warning').count() == 1
-    page.keyboard.press('Escape')
-    page.wait_for_selector('#overview')
+    assert set(page.locator('.card .identity b').all_text_contents()) == {'Luna', 'Neptune'}
+    for name, state, reason in [('Luna', 'Paused', 'Filament runout'), ('Neptune', 'Failed', 'Print failed')]:
+        card = page.locator('.card').filter(has_text=name)
+        assert card.locator('.status').inner_text() == state
+        card.click()
+        warning = page.locator('#detail .warning')
+        assert warning.count() == 1 and warning.locator('b').inner_text() == reason
+        if name == 'Neptune':
+            assert 'Nozzle blocked' in warning.locator('p').inner_text()
+        page.keyboard.press('Escape')
+        page.wait_for_selector('#overview')
+    page.locator('[data-filter="idle"]').click()
+    assert page.locator('.card .identity b').all_text_contents() == ['Comet']
     page.locator('[data-filter="all"]').click()
     page.locator('#search').fill('h3c')
     assert page.locator('.card').count() == 1
@@ -219,9 +227,13 @@ def ticker(page):
     page.locator('#bottomRail [data-do=ticker]').click()
     assert states() == ['running','running']
     page.locator('#topRail .alertTag').click()
-    assert page.locator('.incident').count() == 1
-    page.locator('.incident').first.click()
-    assert page.locator('#detail .warning').is_visible()
+    incidents = page.locator('.incident')
+    assert incidents.count() == 2
+    assert 'Filament runout' in incidents.filter(has_text='Luna').inner_text()
+    failed = incidents.filter(has_text='Neptune')
+    assert 'Nozzle blocked' in failed.inner_text()
+    failed.click()
+    assert 'Nozzle blocked' in page.locator('#detail .warning').inner_text()
     action(page,'back').click()
     page.wait_for_selector('#overview')
 

@@ -1,0 +1,33 @@
+dialog.workshop{width:min(1280px,100% - 36px);height:min(910px,94dvh);max-height:94dvh;background:#14171b}
+.workshop .dialogHead{gap:14px;z-index:10}
+.workshop .scope{margin-right:auto;color:var(--dim);font-size:13px}
+.workshop nav{display:flex;align-items:center;overflow:auto;gap:5px;padding:14px 22px 0}
+.workshop nav button{font-weight:610;font-size:15px;color:#b8c2ce;min-height:44px;padding:0 18px;border-radius:9px}
+.workshop nav button:hover{background:#202830}
+.workshop nav [aria-pressed=true]{color:var(--mint);background:#1c3830}
+#workRoot{padding:20px 22px 30px;min-width:0}
+#shopNotice:not(:empty){position:sticky;top:74px;background:#263d39;color:#adf5d7;padding:12px 20px;z-index:9}
+#tools .openShop{gap:7px;margin-right:6px;color:var(--mint);background:#18332b;border-color:#315246;font-size:14px}
+.detailExtras{margin-top:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;color:#c3cfda}
+.detailExtras .meter{margin-right:auto}
+.detailExtras .meter b{color:var(--ink)}
+.detailExtras .meter small{display:block;color:var(--dim);margin-top:3px}
+.detailFans{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:14px}
+.detailFans .part{gap:5px}
+#detail .rc-charts{margin-top:20px}
+.tray .rollLabel{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-size:11px;color:#ccd5e0}
+@media(max-width:1250px){#tools .openShop{width:39px;padding:0;justify-content:center}#tools .openShop span{display:none}}
+@media(max-width:845px){
+  #tools .openShop{margin-right:0;width:34px;padding:0;border:0;background:transparent}
+  .bar:has([data-do=share]) .finishFlag{display:none}
+  .bar:has([data-do=share]) #home span{display:none}
+}
+@media(max-width:700px){
+  dialog.workshop{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+  .workshop .scope{font-size:11px}
+  .workshop .dialogHead{padding:8px 12px;gap:8px}
+  .workshop nav{padding:9px 10px 0;gap:2px}
+  .workshop nav button{padding:0 7px;font-size:13px}
+  #workRoot{padding:12px}
+}
+@media(max-width:400px){.workshop nav button{font-size:12px;padding:0 5px}}

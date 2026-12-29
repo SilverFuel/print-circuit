@@ -1,0 +1,324 @@
+(() => {
+  'use strict';
+  const round = n => Math.round(n * 100) / 100;
+  const number = v => (typeof v === 'number' || (typeof v === 'string' && v.trim())) &&
+    Number.isFinite(+v) && +v >= 0 && +v <= 1000000 ? +v : null;
+  const text = v => typeof v === 'string' ? v.trim().slice(0, 60) : '';
+  const color = v => /^#?[\da-f]{6}$/i.test(text(v)) ? '#' + text(v).slice(-6) : '#8995a8';
+  const material = v => text(v).toUpperCase();
+  const slotKey = (id, unit, slot) => JSON.stringify([id, unit, slot.number]);
+  const tag = s => typeof s.tag==='string' && s.tag.length<=256 ? s.tag.trim() : '';
+  const blank = () => ({brand:'',material:'PLA',color:'#55c9ed',capacity:1000,grams:1000,tare:0,
+    price:0,location:'',low:100,used:0,slot:'',tag:''});
+  const sampleRolls = [
+    {...blank(),id:'example-sky',brand:'Skyline',price:20,grams:630,location:'North bench',slot:slotKey('example0',0,{number:1})},
+    {...blank(),id:'example-red',brand:'Cardinal',material:'PETG',price:24,color:'#e95357',grams:84,location:'Shelf B'}
+  ];
+  const inventory = ctx => ctx.read('rolls',ctx.sample ? sampleRolls : []);
+  const label = r => [r.brand,r.material,r.location].filter(Boolean).join(' · ');
+
+  function match(rolls, key, slot) {
+    if (!slot || slot.empty || slot.conflict) return null;
+    const pair = tag(slot) && rolls.find(r => r.tag === tag(slot));
+    if (pair) return material(slot.material) && material(slot.material) === material(pair.material) ? pair : null;
+    return rolls.find(r => !r.tag && r.slot === key &&
+      (!material(slot.material) || material(slot.material) === material(r.material))) || null;
+  }
+  function lookup(deviceId,unitIndex,slot,ctx) {
+    return slot ? match(inventory(ctx),slotKey(deviceId,unitIndex,slot),slot) : null;
+  }
+  function targets(ctx) {
+    return ctx.devices.flatMap(d => (d.units||[]).flatMap((u,i) => (u.slots||[])
+      .filter(s => !s.empty && !s.conflict)
+      .map(s => ({key:slotKey(d.id,i,s),slot:s,
+        name:[d.name,u.name,'Slot '+s.number,s.material,tag(s)?'RFID':''].filter(Boolean).join(' · ')}))));
+  }
+  function assign(rolls,r,target,follow) {
+    if (!target) return {...r,slot:'',tag:''};
+    const s = target.slot;
+    if (s.empty || s.conflict || (s.material && material(s.material) !== material(r.material)))
+      throw Error('Choose a slot with matching material.');
+    if (follow && !(s.material && tag(s))) throw Error('This slot needs a reported tag and material.');
+    if (rolls.some(other => other.id !== r.id &&
+      (other.slot === target.key || (tag(s) && other.tag === tag(s)))))
+      throw Error('Unassign the other roll from this slot or tag first.');
+    return {...r,slot:follow?'':target.key,tag:follow?tag(s):''};
+  }
+  function adjust(r,kind,value) {
+    if (kind === 'reset') return {...r,grams:r.capacity,used:0};
+    if (number(value) === null) throw Error('Enter a weight in grams.');
+    const grams = round(kind === 'use' ? r.grams - value : value - r.tare);
+    if (grams < 0 || grams > r.capacity) throw Error('Remaining weight must be between 0 and '+r.capacity+' g.');
+    return {...r,grams,used:kind === 'use' ? round(r.used + Number(value)) : r.used};
+  }
+  // Spoolman's JSON list export. Keep local edits intact on subsequent imports.
+  function importSpools(data,rolls) {
+    const list = Array.isArray(data) ? data : data?.spools;
+    if (!Array.isArray(list)) throw Error('Choose a Spoolman JSON list of spools.');
+    const next = [...rolls], seen = new Set(rolls.map(r=>r.id));
+    for (const s of list) {
+      const f = s?.filament, id = 'spoolman-'+s?.id;
+      if (!f || s.archived || !Number.isSafeInteger(s.id) || seen.has(id) || !text(f.material)) continue;
+      const capacity = number(s.initial_weight) ?? number(f.weight);
+      const used = number(s.used_weight);
+      const grams = number(s.remaining_weight) ?? (used === null ? null : capacity-used);
+      if (!capacity || !round(capacity) || grams === null || grams < 0 || grams > capacity) continue;
+      next.push({...blank(),id,brand:text(f.vendor?.name),material:text(f.material),color:color(f.color_hex),
+        grams:round(grams),capacity:round(capacity),used:round(used ?? capacity-grams),
+        tare:number(s.spool_weight) ?? number(f.spool_weight) ?? 0,
+        price:number(s.price) ?? number(f.price) ?? 0,location:text(s.location)});
+      seen.add(id);
+    }
+    return {rolls:next,added:next.length-rolls.length,skipped:list.length-next.length+rolls.length};
+  }
+
+  function quote(v) {
+    const filament = v.grams*v.kg/1000;
+    const power = v.hours*v.watts*v.energy/1000;
+    const machine = v.hours*v.machine;
+    const labor = v.minutes*v.labor/60;
+    const failure = (filament+power+machine+labor)*v.failure/100;
+    const cost = filament+power+machine+labor+failure+v.pack;
+    const profit = cost*v.profit/100;
+    return {filament,power,machine,labor,failure,pack:v.pack,cost,profit,total:cost+profit};
+  }
+
+  const button = (action,name,css='') => `<button type="button" class="btn ${css}" data-supply="${action}">${name}</button>`;
+  const field = (name,title,value,attrs='') =>
+    `<label>${title}<input name="${name}" value="${value}" ${attrs}></label>`;
+  const num = (name,title,value,min=0) => field(name,title,value,
+    `type="number" inputmode="decimal" min="${min}" max="1000000" step="any" required`);
+  const submit = name => `<button class="btn primary" type="submit">${name}</button>`;
+  const buttons = (...items) => `<div class="sp-actions">${items.join('')}</div>`;
+  const inputValues = form => Object.fromEntries(new FormData(form));
+  const nameAttrs = 'maxlength="60"';
+  const option = (v,name) => `<option value="${v}">${name}</option>`;
+
+  function mount(root,ctx,tab) {
+    root.innerHTML='<div class="sp-box"><div role="alert" hidden></div><div class="sp-page"></div></div>';
+    const box=root.firstElementChild, page=box.lastElementChild, warning=box.firstElementChild;
+    const {esc,message}=ctx;
+    const warn = error => {
+      warning.textContent=error.message;
+      warning.hidden=false;
+      warning.scrollIntoView({block:'nearest'});
+    };
+    function save(key,data) {
+      if (!ctx.write(key,data)) throw Error('Could not save in this browser. Check available storage.');
+    }
+    function view(html,click,send) {
+      warning.hidden=true;
+      page.innerHTML=html;
+      page.onclick=e=>{
+        const action=e.target.closest('[data-supply]')?.dataset.supply;
+        if (!action) return;
+        warning.hidden=true;
+        try { click(action); } catch (error) { warn(error); }
+      };
+      page.onsubmit=e=>{
+        e.preventDefault();
+        warning.hidden=true;
+        try { send(inputValues(e.target)); } catch (error) { warn(error); }
+      };
+    }
+
+    function rolls() {
+      const all=inventory(ctx), places=targets(ctx);
+      const low=all.filter(r=>r.grams<=r.low).length;
+      const weight=round(all.reduce((sum,r)=>sum+r.grams,0)/1000);
+      view(`<div class="sp-top"><h3>${all.length} roll${all.length===1?'':'s'} · ${weight} kg</h3>
+        ${buttons(button('import','Import Spoolman'),button('add','+ Add roll','primary'))}</div>
+        <input type="file" accept=".json,application/json" hidden>
+        <div class="sp-find"><input type="search" placeholder="Find brand, material or location" aria-label="Find rolls">
+          <label><input type="checkbox"> Low stock (${low})</label></div>
+        <div class="sp-list">${all.map((r,i)=>{
+          const where=places.find(t=>match(all,t.key,t.slot)?.id===r.id);
+          const place=where?.name || (r.tag?'Waiting for matching tag':r.slot?'Slot unavailable':'Unassigned');
+          return `<article class="sp-row" style="--reel:${color(r.color)}">
+            <i aria-hidden="true"></i><div><strong>${esc(r.brand)} ${esc(r.material)}</strong>
+            <small>${esc([r.location,place].filter(Boolean).join(' · '))}</small></div>
+            <div class="sp-amount ${r.grams<=r.low?'sp-low':''}">${r.grams<=r.low?'Low · ':''}${r.grams} g
+              <meter min="0" max="${r.capacity}" value="${r.grams}" aria-label="Remaining grams"></meter></div>
+            ${buttons(button('use-'+i,'Use / weigh'),button('edit-'+i,'Edit'))}</article>`;
+        }).join('')}</div><p class="sp-empty">${all.length?'No matching rolls.':'Add a roll or choose a Spoolman JSON export to get started.'}</p>
+        <p>Stock changes only when you update it here. Assign a roll in Edit to label an AMS slot on this board.</p>`,a=>{
+        if (a==='add') return edit({...blank(),id:crypto.randomUUID()},true);
+        if (a==='import') return page.querySelector('[type=file]').click();
+        const [mode,i]=a.split('-');
+        if (mode==='edit') edit(all[i],false); else usage(all[i]);
+      });
+      const list=page.querySelector('.sp-list'),check=page.querySelector('[type=checkbox]'),search=page.querySelector('[type=search]');
+      function filter(){
+        let count=0;
+        Array.from(list.children).forEach((el,i)=>{
+          el.hidden=(check.checked && all[i].grams>all[i].low) || !el.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
+          if (!el.hidden) count++;
+        });
+        page.querySelector('.sp-empty').hidden=!!count;
+      }
+      search.oninput=check.onchange=filter;
+      filter();
+      const file=page.querySelector('[type=file]');
+      file.onchange=async()=>{
+        const f=file.files[0];
+        if (!f) return;
+        file.value='';
+        try {
+          if (f.size>5000000) throw Error('Choose a JSON file under 5 MB.');
+          const result=importSpools(JSON.parse(await f.text()),inventory(ctx));
+          if (!box.isConnected || !page.contains(file)) return;
+          if (!result.added) throw Error('No new rolls. Duplicate, archived and incomplete spools are skipped.');
+          save('rolls',result.rolls); rolls();
+          message('Added '+result.added+' rolls · '+result.skipped+' skipped.');
+        } catch(error) { warn(error instanceof SyntaxError?Error('Choose a valid JSON file.'):error); }
+      };
+    }
+    function storeRoll(r,isNew=false) {
+      const list=inventory(ctx);
+      if (!isNew && !list.some(x=>x.id===r.id)) throw Error('Roll no longer exists. Reopen this tab.');
+      save('rolls',isNew?[r,...list]:list.map(x=>x.id===r.id?r:x));
+      rolls();
+    }
+
+    function edit(r,isNew) {
+      const places=targets(ctx);
+      const index=places.findIndex(t=>r.tag ? tag(t.slot)===r.tag : t.key===r.slot);
+      const missing=index<0 && !!(r.tag||r.slot);
+      view(`<form><h3>${isNew?'Add roll':'Edit roll'}</h3><div class="sp-fields">
+        ${field('brand','Brand',esc(r.brand),nameAttrs)}
+        ${field('material','Material',esc(r.material),nameAttrs+' required')}
+        ${field('color','Color',color(r.color),'type="color"')}
+        ${field('location','Location',esc(r.location),nameAttrs)}
+        ${num('capacity','Full filament (g)',r.capacity,0.01)}
+        ${num('grams','Remaining (g)',r.grams)}
+        ${num('tare','Empty spool (g)',r.tare)}
+        ${num('price','Full roll price',r.price)}
+        ${num('low','Low stock at (g)',r.low)}
+        <label class="sp-wide">AMS assignment<select name="slot">${option('-1','Unassigned')}
+        ${missing?option('keep','Keep saved assignment') : ''}
+        ${places.map((t,i)=>option(i,esc(t.name))).join('')}</select></label>
+        </div><label class="sp-check"><input type="checkbox" name="follow"> Follow this reusable RFID tag across matching material slots</label>
+        <p>Use the same material name reported by the AMS. Tag tracking requires a reported tag. Assignments only affect this board.</p>
+        ${buttons(button('back','Cancel'),isNew?'':button('remove','Remove roll','sp-remove'),submit('Save roll'))}</form>`,
+      a=>{
+        if (a==='back') return rolls();
+        view(`<h3>Remove ${esc(label(r))}?</h3><p>This removes its stock and slot assignment.</p>
+          ${buttons(button('back','Cancel'),button('delete','Remove roll','sp-remove'))}`,
+          a=>{
+            if (a==='delete') save('rolls',inventory(ctx).filter(x=>x.id!==r.id));
+            rolls();
+          });
+      },v=>{
+        const next={...r,brand:text(v.brand),material:text(v.material),color:color(v.color),location:text(v.location)};
+        for (const k of ['grams','low','capacity','price','tare']) next[k]=round(+v[k]);
+        if (!next.material || next.grams>next.capacity) throw Error('Enter a material and check the remaining weight.');
+        if (v.slot==='keep') {
+          if (material(r.material)!==material(next.material)) throw Error('Unassign first to change materials.');
+          storeRoll(next,isNew);
+        } else storeRoll(assign(inventory(ctx),next,places[v.slot],!!v.follow),isNew);
+      });
+      const f=page.querySelector('form').elements;
+      f.slot.value=missing?'keep':String(index);
+      function sync(){
+        const s=places[f.slot.value]?.slot;
+        f.follow.disabled=!(s && tag(s) && s.material);
+        f.follow.checked=f.slot.value==='keep' ? !!r.tag : !f.follow.disabled && tag(s)===r.tag;
+      }
+      f.slot.onchange=sync; sync();
+      if (isNew) f.capacity.oninput=()=>{ if (!f.grams.dataset.changed) f.grams.value=f.capacity.value; };
+      f.grams.oninput=()=>{ f.grams.dataset.changed='1'; };
+    }
+
+    function usage(r) {
+      view(`<form><h3>${esc(label(r))}</h3>
+        <p>${r.grams} g left · ${r.used} g recorded · Empty spool ${r.tare} g</p>
+        <div class="sp-fields"><label>Action<select name="kind">
+          ${option('use','Record usage')+option('weigh','Weigh roll')+option('reset','Reset to full')}</select></label>
+          ${num('amount','Filament used (g)','',0.01)}</div><p class="sp-note"></p>
+        ${buttons(button('back','Cancel'),submit('Save weight'))}</form>`,
+      rolls,v=>storeRoll(adjust(r,v.kind,v.amount)));
+      const f=page.querySelector('form').elements;
+      f.kind.onchange=()=>{
+        const kind=f.kind.value;
+        f.amount.value='';
+        f.amount.disabled=f.amount.parentElement.hidden=kind==='reset';
+        f.amount.min=kind==='weigh'?0:0.01;
+        f.amount.parentElement.firstChild.nodeValue=kind==='weigh'?'Roll including spool (g)':'Filament used (g)';
+        page.querySelector('.sp-note').textContent=kind==='reset'?'Sets remaining weight to '+r.capacity+' g and clears recorded usage.':
+          kind==='weigh'?'The empty spool weight will be subtracted.':'';
+      };
+    }
+
+    function costs() {
+      const all=inventory(ctx),presets=ctx.read('costPresets',[]);
+      const rates={kg:20,watts:100,energy:0.15,machine:0,labor:0,failure:0,pack:0,profit:0};
+      view(`<form><div class="sp-top"><h3>Estimate a print</h3>
+        <select name="preset" aria-label="Rate presets">${option('','Example rates')+presets.map((p,i)=>option(i,esc(p.name))).join('')}</select></div>
+        <div class="sp-fields"><label class="sp-wide">Filament<select name="roll">${option('','Enter price per kg')+all.map((r,i)=>
+        option(i,esc(label(r))+' · '+r.grams+' g left')).join('')}</select></label>
+        ${num('grams','Filament (g)',100)}${num('hours','Print hours',2)}
+        ${num('kg','Price per kg',rates.kg)}${num('watts','Average watts',rates.watts)}
+        ${num('energy','Price per kWh',rates.energy)}${num('machine','Machine per hour',0)}
+        ${num('minutes','Labor minutes',0)}${num('labor','Labor per hour',0)}
+        ${num('failure','Failure markup (%)',0)}${num('pack','Packaging',0)}
+        ${num('profit','Profit markup (%)',0)}
+        <label>Currency<select name="currency">${['USD','CAD','EUR','GBP','AUD','NZD','JPY','INR'].map(c=>option(c,c)).join('')}</select></label></div>
+        <output aria-live="polite"></output>
+        <p>Failure markup applies before packaging. Profit markup applies to the full cost. Currency changes labels only. Estimates leave stock unchanged.</p>
+        <div class="sp-actions">${field('title','Rate preset name','',nameAttrs+' required')}
+        ${submit('Save rates')+button('delete','Delete preset','sp-remove')}</div></form>`,
+        a=>{
+          if (a!=='delete'|| f.preset.value==='') return;
+          const index=+f.preset.value;
+          save('costPresets',presets.filter((_,i)=>i!==index));
+          costs();
+        },v=>{
+          const name=text(v.title);
+          if (!name) throw Error('Give these rates a name.');
+          const preset={name,currency:v.currency};
+          for (const key in rates) preset[key]=+v[key];
+          const next=[preset,...presets.filter(p=>p.name!==name)];
+          save('costPresets',next);
+          presets.splice(0,presets.length,...next);
+          f.preset.innerHTML=option('','Example rates')+next.map((p,i)=>option(i,esc(p.name))).join('');
+          f.preset.value='0';
+          update();
+          message('Rates saved.');
+        });
+      const form=page.querySelector('form'), f=form.elements, output=page.querySelector('output');
+      const remove=page.querySelector('[data-supply=delete]');
+      function update() {
+        remove.hidden=f.preset.value==='';
+        const values=inputValues(form);
+        if (Array.from(form.querySelectorAll('input[type=number]')).some(el=>!el.validity.valid)) {
+          output.textContent='Enter a valid number in each field.'; return;
+        }
+        const v={};
+        for (const k of [...Object.keys(rates),'grams','hours','minutes']) v[k]=+values[k];
+        const q=quote(v), fmt=new Intl.NumberFormat(undefined,{style:'currency',currency:f.currency.value});
+        output.innerHTML=Object.entries({Filament:q.filament,Power:q.power,Machine:q.machine,Labor:q.labor,
+          Failures:q.failure,Packaging:q.pack,Cost:q.cost,Profit:q.profit,Price:q.total})
+          .map(([label,value])=>`<span>${label}<strong>${fmt.format(value)}</strong></span>`).join('');
+        if (f.roll.value!=='' && all[f.roll.value].grams<v.grams)
+          output.innerHTML+='<small class="sp-low">Not enough filament on this roll.</small>';
+      }
+      f.preset.onchange=()=>{
+        const p=presets[f.preset.value]||rates;
+        for (const k in rates) f[k].value=p[k];
+        f.namedItem('title').value=p.name||''; f.currency.value=p.currency||'USD';
+        f.roll.value=''; update();
+      };
+      f.roll.onchange=()=>{
+        const r=all[f.roll.value];
+        if (r) f.kg.value=round(r.price*1000/r.capacity);
+        update();
+      };
+      f.kg.oninput=()=>{f.roll.value='';};
+      form.oninput=update;
+      update();
+    }
+    if (tab==='costs') costs(); else rolls();
+  }
+  window.CircuitSupplies={lookup,mount};
+  if (typeof module!=='undefined') module.exports={importSpools,assign,adjust,match,quote,slotKey,lookup};
+})();

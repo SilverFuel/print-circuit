@@ -1,0 +1,66 @@
+"""Offline inventory and estimate checks against sample data only."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+public = Path(__file__).resolve().parents[1] / 'public'
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel='chrome', headless=True,
+        args=['--disable-background-networking', '--disable-extensions'])
+    p = browser.new_page(viewport={'width': 350, 'height': 780})
+    errors = []
+    p.on('pageerror', lambda e: errors.append(e))
+    p.set_default_timeout(2000)
+    p.goto((public / 'index.html').as_uri())
+    if not p.evaluate('!!window.CircuitSupplies'):
+        p.add_script_tag(path=str(public / 'supplies.js'))
+        p.add_style_tag(path=str(public / 'supplies.css'))
+    p.evaluate("""() => {
+      document.body.innerHTML = '<div id="test"></div>';
+      const bank = {};
+      const ctx = {sample:true,devices:sampleFleet().devices,esc:v=>String(v),
+        message:()=>{},read:(k,d)=>bank[k]??d,write:(k,v)=>{bank[k]=v;return true}};
+      window.draw = tab => CircuitSupplies.mount(document.querySelector('#test'),ctx,tab);
+      window.stock = () => bank.rolls || [];
+      draw('rolls');
+    }""")
+
+    def click(name):
+        p.get_by_role('button', name=name, exact=True).first.click()
+
+    def fits():
+        assert p.evaluate("document.body.scrollWidth <= innerWidth")
+        assert not errors, errors
+
+    fits()
+    click('+ Add roll')
+    fits()
+    p.locator('[name=brand]').fill('Kite')
+    p.locator('[name=capacity]').fill('500')
+    p.locator('[name=price]').fill('12')
+    p.locator('[name=slot]').select_option('1')
+    click('Save roll')
+    assert p.evaluate('stock()[0].grams') == 500
+    click('Use / weigh')
+    p.locator('[name=amount]').fill('456')
+    click('Save weight')
+    assert p.evaluate('stock()[0].grams') == 44
+    assert 'Low' in p.locator('.sp-row').first.inner_text()
+    click('Use / weigh')
+    p.locator('[name=kind]').select_option('reset')
+    click('Save weight')
+    assert p.evaluate('stock()[0].grams') == 500
+    p.evaluate("draw('costs')")
+    fits()
+    p.locator('[name=roll]').select_option('0')
+    assert p.locator('[name=kg]').input_value() == '24'
+    p.locator('[name=title]').fill('Workshop')
+    click('Save rates')
+    p.set_viewport_size({'width': 920, 'height': 760})
+    p.evaluate("draw('costs')")
+    p.locator('[name=preset]').select_option('0')
+    assert p.locator('[name=kg]').input_value() == '24'
+    assert p.evaluate('stock()[0].grams') == 500
+    assert 'Price' in p.locator('output').inner_text()
+    fits()
+    browser.close()
+    print('Inventory and cost checks passed')

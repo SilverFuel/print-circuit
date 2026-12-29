@@ -21,11 +21,34 @@ with sync_playwright() as playwright:
     }""")
     cards = page.locator('.card')
     assert cards.count() == 11
-    assert page.locator('.check').count() == 2
     assert cards.evaluate_all('els => els.every(el => !pulses(el).length)')
-    paused = cards.nth(2)
+    printing = cards.locator('.go .flag')
+    paused = cards.filter(has_text='Luna')
+    failed = cards.filter(has_text='Neptune')
+    finished = cards.filter(has=page.locator('.check'))
+    assert printing.count() == 5 and finished.count() == 2
+    assert cards.locator('.issueEdge').count() == 2
+    assert not finished.locator('.issueEdge').count()
+    assert not page.locator('.card.flagged:has(.check)').count()
+    assert finished.evaluate_all("""els => els.every(el =>
+        getComputedStyle(el.querySelector('.flag'), '::after').backgroundImage.includes('repeating-conic-gradient') &&
+        getComputedStyle(el.querySelector('.track i')).backgroundImage.includes('repeating-conic-gradient'))""")
+    # Verify the actual flag colors and the animated caution badge, not only class names.
+    assert printing.evaluate_all("""els => els.every(flag => {
+        const [r,g,b] = getComputedStyle(flag,'::after').backgroundColor.match(/[0-9]+/g).map(Number);
+        return g>r && g>b;
+    })""")
+    assert failed.locator('.stop .flag').evaluate("""flag => {
+        const [r,g,b] = getComputedStyle(flag,'::after').backgroundColor.match(/[0-9]+/g).map(Number);
+        return r>g && r>b;
+    }""")
+    assert paused.locator('.caution').evaluate("""el => {
+        const [r,g,b] = getComputedStyle(el).backgroundColor.match(/[0-9]+/g).map(Number);
+        return r>g && g>b && r>180;
+    }""")
     assert paused.locator('.paused').evaluate('el=>getComputedStyle(el).animationName') == 'caution'
     assert paused.locator('.issueEdge rect').evaluate('el=>getComputedStyle(el).animationName') == 'trace'
+    assert failed.locator('.issueEdge rect').evaluate('el=>getComputedStyle(el).animationName') == 'trace'
     page.evaluate('read(0,{percent:68})')
     bars = cards.first.locator('.miniTrack i,.track i')
     assert bars.count() == 2
@@ -37,9 +60,14 @@ with sync_playwright() as playwright:
     assert leader.evaluate('el=>el.getAnimations().length') == 1
     completed = cards.nth(1)
     assert completed.locator('.check').count() == 1
+    assert not completed.locator('.issueEdge').count()
     assert completed.evaluate('el=>pulses(el).length') == 1
     page.evaluate('render();render()')
     assert completed.evaluate('el=>pulses(el).length') == 1
+    page.evaluate("read(8,{state:'idle',fault:null,faultDetail:null})")
+    assert not failed.locator('.issueEdge').count()
+    assert paused.locator('.issueEdge').count() == 1
+    assert page.locator('.rail').first.is_visible()
     page.evaluate("read(2,{state:'printing',fault:null})")
     assert not page.locator('.rail').first.is_visible()
     assert not page.locator('.issueEdge').count()

@@ -5,8 +5,8 @@
 .miniTrack i::after { content:""; position:absolute; inset:0; background:linear-gradient(110deg,transparent 25%,#ffffff77 50%,transparent 75%); animation:progressPass 6s ease-in-out infinite }
 .status.paused { animation:caution 3.8s ease-in-out infinite }
 @keyframes caution {
-  0%,100% { background-color:#fbc44721; color:#ffda7b }
-  50% { background-color:#ffcf58; color:#241a03 }
+  0%,100% { background-color:#c69a32; color:#1d1608; box-shadow:0 0 0 0 #ffcb4700 }
+  50% { background-color:#ffdf76; color:#1d1608; box-shadow:0 0 12px 1px #ffcb4738 }
 }
 .jobPanel { position:relative }
 .issueEdge { position:absolute; inset:0; pointer-events:none; z-index:1; overflow:visible; border-radius:inherit }
@@ -24,3 +24,25 @@
   .issueEdge rect { stroke-dasharray:none; stroke-width:2 }
   .status.paused { background-color:#ffcf58; color:#241a03 }
 }
+
+/* The open-wheel car stays at the real percentage. The dots move into its nose. */
+.track.race{
+  position:relative;overflow:visible;isolation:isolate;
+  background-color:#303941;
+  background-image:radial-gradient(circle,#b4c8c8 1.3px,transparent 1.6px);
+  background-size:14px 100%;
+  animation:road 1.05s linear infinite;
+}
+.card:has(.go) .track.race i,.detailGrid.green .track.race i{
+  position:relative;overflow:visible;background:#52e6ae;
+}
+.card:has(.go) .track.race i::after,.detailGrid.green .track.race i::after{display:none}
+.racer{position:absolute;z-index:2;right:-12px;width:30px;height:15px;top:calc(50% - 10px);filter:drop-shadow(0 1px 2px #070b0e);animation:drive 2.3s ease-in-out infinite}
+.wall.short .racer,.list .racer{width:24px;height:12px;top:calc(50% - 8px);right:-9px}
+.wall.tiny .racer{width:19px;height:10px;top:calc(50% - 7px);right:-7px}
+.jobPanel .racer{width:42px;height:21px;right:-15px;top:calc(50% - 14px)}
+@keyframes road{to{background-position:-14px center}}
+@keyframes drive{0%,70%,100%{transform:translateY(0)}78%{transform:translateY(-1px) rotate(-2deg)}89%{transform:translateY(.5px)}}
+.calm .status.paused,.quietMotion :is(.status.paused,.issueEdge rect){animation:none}
+.quietMotion .issueEdge rect{stroke-dasharray:none;stroke-width:2}
+:is(.oledSaver,.previewSaver) :is(.race,.racer){animation-play-state:paused}

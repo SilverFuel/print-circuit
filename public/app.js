@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const icons={
+ shop:'<path d="M4 6h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2ZM8 6V3h8v3M2 11h20M8 10v3m8-3v3"/>',
  moon:'<path d="M20.7 14.5A9 9 0 0 1 9.5 3.3a9 9 0 1 0 11.2 11.2Z"/><path d="M17 3v6m-3-3h6"/>',
  pin:'<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>',
  move:'<path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4"/>',
@@ -46,10 +47,25 @@ const demo=sampleFleet();
 let arranging=false,pausedTicker=get('ticker')==='paused',positions=new Map();
 const customOrder=window.PrintroomOrder;
 const alerts=window.PrintroomAlerts;
+const notices=window.CircuitNotices;
+const rules=()=>sample?notices.sample:notices.live;
+const advisory=d=>notices.kind(d)==='advisory';
+const urgent=d=>needs(d)&&!advisory(d)&&rules().allowed(d);
 const oled=window.PrintCircuitOLED;
 const motion=window.PrintCircuitMotion;
 const dataset=()=>sample?demo:actual;
 const visible=()=>dataset()?.devices.filter(d=>!d.hidden)??[];
+const workshop=window.CircuitWorkshop;
+function shopContext(id){
+  if(!workshop||(!sample&&!actual?.owner))return;
+  const devices=customOrder.sort(visible()).map(d=>lost&&!sample?{...d,connection:'disconnected',state:'unknown',units:[]}:d);
+  if(id)devices.sort((a,b)=>Number(b.id===id)-Number(a.id===id));
+  return workshop.context(devices,sample,esc,message);
+}
+function observeShop(){
+  const ctx=shopContext();
+  if(ctx)workshop.observe(ctx);
+}
 const shortTime=m=>m==null?'—':m===0?'<1m':(m>=60?Math.floor(m/60)+'h ':'')+(m%60?m%60+'m':'').trim();
 const ageText=t=>t==null?'No report yet':t<10000?'Just now':t<60000?Math.floor(t/1000)+'s ago':shortTime(Math.floor(t/60000))+' ago';
 const degree=v=>v==null?'—':Math.round(v)+'°';
@@ -110,22 +126,27 @@ function finishBoard(all) {
     (sample?'<small>Sample data</small>':''));
 }
 function activeAlerts(){
-  return visible().filter(needs).sort((a,b)=>Number(b.state==='failed')-Number(a.state==='failed')||Number(b.state==='paused')-Number(a.state==='paused'));
+  return visible().filter(d=>needs(d)&&rules().allowed(d)).sort((a,b)=>Number(b.state==='failed')-Number(a.state==='failed')||Number(b.state==='paused')-Number(a.state==='paused'));
 }
 function ticker(){
   const issues=activeAlerts();
-  const shown=issues.length>0;
+  const prefs=rules().settings;
+  const shown=issues.length>0&&(prefs.top||prefs.bottom);
   document.body.classList.toggle('hasRails',shown);
+  document.body.classList.toggle('noTop',!prefs.top);
+  document.body.classList.toggle('noBottom',!prefs.bottom);
+  document.body.classList.toggle('quietMotion',!prefs.animate);
   const headlines=issues.map(d=>'<span class="bulletin"><b>'+esc(d.name)+'</b>'+(d.location?'<span>'+esc(d.location)+'</span>':'')+
-    '<em>'+esc(alertReason(d))+'</em></span>').join('');
+    '<em>'+(advisory(d)?'Printer notice · ':d.state==='failed'&&d.faultDetail?'Failed · ':'')+esc(alertReason(d))+'</em></span>').join('');
   for(const [i,rail] of [$('topRail'),$('bottomRail')].entries()){
-    rail.hidden=!shown;
-    if(!shown){update(rail,'');continue;}
+    rail.hidden=!shown||!(i?prefs.bottom:prefs.top);
+    rail.classList.toggle('advisories',issues.every(advisory));
+    if(rail.hidden){update(rail,'');continue;}
     const railText=issues.map(d=>[d.name,d.location,alertReason(d)].filter(Boolean).join(' · ')).join('   /   ');
     const line='<span class="crawl">'+headlines+'</span>';
     const html='<button data-do="issues" class="alertTag">'+ico('warn',15)+'<span>Alerts</span> '+issues.length+'</button>'+
       '<button data-do="issues" class="viewport" aria-label="'+esc(railText)+'"><span class="runner" aria-hidden="true">'+line.repeat(8)+'</span></button>'+
-      '<span class="motion"></span>';
+      '<span class="motion"></span>'+iconButton('dismissAll','close','Dismiss current alerts');
     if(rail.source!==html){
       update(rail,html);
       const run=rail.querySelector('.runner'),width=run.firstChild.offsetWidth;
@@ -139,7 +160,8 @@ function ticker(){
 }
 function showIssues(){
   const issues=activeAlerts();
-  modal('Printer alerts','<div class="dialogBody">'+issues.map(d=>'<button data-open="'+d.id+'" class="incident"><span><b>'+esc(d.name)+'</b> '+esc(d.location)+'</span><span>'+esc(alertReason(d))+'</span>'+ico('right')+'</button>').join('')+'</div>');
+  if(!issues.length){$('modal').close();return;}
+  modal('Printer alerts','<div class="dialogBody">'+issues.map(d=>'<div class="incidentRow"><button data-open="'+d.id+'" class="incident"><span><b>'+esc(d.name)+'</b> '+esc(d.location)+'</span><span>'+esc(alertReason(d))+'</span>'+ico('right')+'</button><button data-dismiss="'+d.id+'" class="btn" aria-label="Dismiss '+esc(d.name)+'">Dismiss</button></div>').join('')+'</div><div class="dialogFoot">'+action('desktop','Alert settings','link')+action('dismissAll','Dismiss all')+'</div>');
 }
 // Standalone source checkouts have no artwork from the local Studio install.
 const missingImages=new Set();
@@ -178,7 +200,14 @@ function filamentStrip(d) {
   return '<span class="filaments" aria-label="'+all.length+' filament slots">'+shown.map(s=>'<i class="'+(s.empty?'empty':!s.color?'unset':'')+(s.active?' using':'')+'" title="Slot '+s.number+' · '+esc(s.empty?'Empty':s.material||'Unknown')+'" style="--fil:'+slotColor(s)+'"></i>').join('')+(all.length>9?'<small>+'+(all.length-9)+'</small>':'')+'</span>';
 }
 function progress(d){
-  return '<span class="track '+(d.percent==null?'pending':'')+'"><i style="width:'+(d.percent??0)+'%"></i></span>';
+  const race=key(d)==='printing'&&d.percent!=null;
+  const racer='<svg class="racer" aria-hidden="true" viewBox="0 0 44 22">'+
+    '<path fill="#93f8cf" stroke="#10161a" stroke-width="1.5" d="M2 6h8l3 5 9-4 7 4 12 3v3H4z"/>'+
+    '<path fill="#37cea3" d="M11 13h18l-3 4H11z"/><path fill="#ffda74" d="M18 9a4 4 0 0 1 8 0z"/>'+
+    '<path stroke="#ebfff7" stroke-width="2" d="M2 5h8m31 8v6"/>'+
+    '<g fill="#111518" stroke="#d7e1e5" stroke-width="1.5"><circle cx="10" cy="16" r="5.2"/><circle cx="34" cy="16" r="4.5"/></g>'+
+    '<path stroke="#9eacb3" stroke-width="3" stroke-linecap="round" d="M10 16h.1M34 16h.1"/></svg>';
+  return '<span class="track '+(d.percent==null?'pending':race?'race':'')+'"><i style="width:'+(d.percent??0)+'%">'+(race?racer:'')+'</i></span>';
 }
 function metric(d) {
   const k=key(d),job=active(d)||k==='finished'||k==='failed'||partial(d);
@@ -187,7 +216,7 @@ function metric(d) {
   const layer=job&&d.layer!=null?part('layer','Layer '+d.layer+(d.layers!=null?' / '+d.layers:'')):'';
   let sub=job&&d.minutes!=null&&k!=='finished'&&k!=='failed'?part('clock',esc(shortTime(d.minutes))+' left','lefttime'):k==='finished'?part('done','Print complete','done'):'';
   if (!sub&&!layer && !d.fault) sub='<span class="hint">'+esc(getHint(d))+'</span>';
-  const title=needs(d)?part('warn',esc(alertReason(d)),'issue'):partial(d)?part('wifi','Partial reading','filename'):job&&d.job?part('cube',esc(d.job),'filename'):'';
+  const title=advisory(d)?part('warn','Printer notice · '+esc(alertReason(d)),'advice'):needs(d)?part('warn',esc(alertReason(d)),'issue'):partial(d)?part('wifi','Partial reading','filename'):job&&d.job?part('cube',esc(d.job),'filename'):'';
   return '<span class="metric">'+main+sub+layer+'</span><span class="job">'+title+'</span>'+(job?progress(d):'<span class="track off"></span>');
 }
 function card(d) {
@@ -203,11 +232,11 @@ function card(d) {
   const number=String(positions.get(d.id)).padStart(2,'0');
   const badge='<span class="place'+(arranging?' dragHandle':'')+'">'+(arranging?ico('grip'): '')+number+'</span>';
   const place=d.location?'<span class="placeName" title="'+esc(d.location)+'">'+ico('pin',13)+esc(d.location)+'</span>':'';
-  return '<button class="card '+tone+(needs(d)?' flagged':'')+'" data-id="'+d.id+'">'+edge(d)+badge+'<span class="identity"><b>'+esc(d.name)+'</b><span>Bambu Lab '+esc(nameOf(d))+'</span></span>'+
+  return '<button class="card '+tone+(urgent(d)?' flagged':'')+(!rules().allowed(d)?' calm':'')+'" data-id="'+d.id+'">'+edge(d)+badge+'<span class="identity"><b>'+esc(d.name)+'</b><span>Bambu Lab '+esc(nameOf(d))+'</span></span>'+
     '<span class="statuses">'+status(d)+linkStatus(d)+'</span><span class="photo">'+printImage(d)+'</span>'+metric(d)+'<span class="foot">'+footer+'</span>'+place+'</button>';
 }
 function edge(d){
-  return needs(d)?'<svg aria-hidden="true" class="issueEdge" width="100%" height="100%"><rect width="100%" height="100%" rx="13" pathLength="100"/></svg>':'';
+  return urgent(d)?'<svg aria-hidden="true" class="issueEdge" width="100%" height="100%"><rect width="100%" height="100%" rx="13" pathLength="100"/></svg>':'';
 }
 
 function fitWall(){
@@ -270,13 +299,16 @@ function renderOverview(){
   fitWall();
   moved?.();
 }
-function ams(unit) {
+function ams(unit,index,d,ctx) {
   const hum=(unit.zones||[]).filter(z=>z.humidity!=null).map(z=>esc(z.name)+' '+z.humidity+'%');
   if(unit.humidity!=null&&!hum.length)hum.push(unit.humidity+'%');
+  if(unit.temperature!=null)hum.push(degree(unit.temperature)+'C');
   const count=unit.slots.length;
   return '<section class="panel ams '+(count===1?'single':'')+'"><div class="row"><h3>'+ico('spool',21)+esc(unit.name)+'</h3>'+(hum.length?part('droplet',hum.join(' · '),'humidity'):'')+'</div><div class="trays '+(count===9?'nine':'')+'" style="--count:'+Math.max(count,1)+'">'+unit.slots.map(s=>{
-    const mat=s.empty?'Empty':s.material||'Unknown';
-    return '<div class="tray '+(s.active?'selected':'')+'"><span class="number">'+s.number+'</span><span class="reel '+(!s.color?'blank-reel':'')+'" style="--fil:'+slotColor(s)+'"></span><b>'+esc(mat)+'</b><small>'+(s.active?'Active ': '')+(s.remaining!=null&&!s.empty?s.remaining+'%':'')+'</small></div>';
+    const roll=ctx&&window.CircuitSupplies?.lookup(d.id,index,s,ctx);
+    const mat=s.empty?'Empty':roll?.material||s.material||'Unknown';
+    const qty=roll?esc(roll.grams)+' g':s.remaining!=null&&!s.empty?s.remaining+'%':'';
+    return '<div class="tray '+(s.active?'selected':'')+'"><span class="number">'+s.number+'</span><span class="reel '+(!roll&&!s.color?'blank-reel':'')+'" style="--fil:'+slotColor(roll||s)+'"></span><b>'+esc(mat)+'</b><small>'+(s.active?'Active ': '')+qty+'</small>'+(roll?'<span class="rollLabel" title="'+esc(roll.brand)+'">'+esc(roll.brand)+'</span>':'')+'</div>';
   }).join('')+'</div></section>';
 }
 function heat(d,id,label) {
@@ -285,6 +317,11 @@ function heat(d,id,label) {
   return '<div class="heat">'+ico(id,22)+'<div><span>'+label+'</span><b>'+degree(h?.current)+(h?.target>0?'<small> / '+degree(h.target)+'</small>':'')+'</b></div></div>';
 }
 function renderDetail(d) {
+  const ctx=shopContext(d.id);
+  const recorded=ctx&&window.CircuitRecords?.hours(d.id,ctx);
+  const meter=recorded??(reporting(d)?d.lifetimeHours:null);
+  const fans=reporting(d)?Object.entries(d.fans||{}).map(([label,level])=>part('air',esc(label)+' '+esc(level)+'/15')).join(''):'';
+  const extra=ctx?'<section class="detailExtras"><div class="meter"><b>'+(meter==null?'Waiting for printer hours':esc(meter)+' print hours')+'</b><small>'+(meter==null?'No total reported yet':'Last meter reading')+'</small></div><div class="detailFans">'+fans+'</div>'+action('rolls','Filament')+action('service','Service')+'</section>':'';
   const k=key(d), valid=reporting(d), job=active(d)||['finished','failed'].includes(k)||partial(d);
   const inUse=slots(d).find(s=>s.active);
   const num=(label,value)=>'<div><span>'+label+'</span><b>'+value+'</b></div>';
@@ -297,14 +334,16 @@ function renderDetail(d) {
    '<div class="detailHead"><div><h1>'+esc(d.name)+'</h1><p>Bambu Lab '+esc(nameOf(d))+' · '+(sample?'Sample data':valid?'Last reading · '+ageText(d.age):esc(getHint(d)))+'</p>'+
    (actual?.owner&&!sample?action('location',ico('pin',15)+esc(d.location||'Add location'),'link locationBtn'):d.location?part('pin',esc(d.location)):'')+
    '</div><div class="statuses">'+status(d)+linkStatus(d)+'</div></div>'+
-   (needs(d)?'<div class="warning">'+ico('warn',22)+'<div><b>'+esc(d.fault||info[k][0])+'</b><p>'+esc(d.faultDetail||'Check this printer in Bambu Handy or Bambu Studio.')+'</p></div></div>':'')+
+   (needs(d)?'<div class="warning '+(advisory(d)?'advice':'')+'">'+ico('warn',22)+'<div><b>'+(advisory(d)?'Printer notice · ':'')+esc(d.fault||info[k][0])+'</b><p>'+esc(d.faultDetail||'Check this printer in Bambu Handy or Bambu Studio.')+'</p></div></div>':'')+
    (partial(d)?'<div class="partialNote">'+ico('wifi')+'Job status unknown. Only changes received since connecting are shown.</div>':'')+
    '<div class="detailGrid '+(info[k]?.[1]||'muted')+'"><section class="panel scene"><div class="photo">'+printImage(d)+'</div><div class="heats">'+heat(d,'nozzle','Nozzle'+(d.tool?' · '+esc(d.tool):''))+heat(d,'bed','Bed')+heat(d,'chamber','Chamber')+'</div></section>'+
    '<section class="panel jobPanel">'+edge(d)+'<h3>Print status</h3>'+jobPanel+
    (valid&&inUse?'<div class="activeFil"><span>Active filament</span><b><i style="--fil:'+slotColor(inUse)+'"></i>'+esc((d.units||[]).find(u=>u.slots.includes(inUse)).name)+' · Slot '+inUse.number+' · '+esc(inUse.material||'Unknown')+'</b></div>':'')+'</section></div>'+
-   (valid&&d.units?.length?'<div class="allams">'+d.units.map(ams).join('')+'</div>':'');
+   extra+(valid&&d.units?.length?'<div class="allams">'+d.units.map((u,i)=>ams(u,i,d,ctx)).join('')+'</div>':'')+
+   (ctx&&window.CircuitRecords?window.CircuitRecords.chart(d.id,ctx):'');
   const focused=$('detail').contains(document.activeElement)?document.activeElement?.dataset.do:null;
   const pane=$('detail');
+  pane.classList.toggle('calm',!rules().allowed(d));
   if(pane.source!==detail){
     const template=document.createElement('template');
     template.innerHTML=detail;
@@ -319,6 +358,7 @@ function render(){
   const data=dataset();
   if(!data)return;
   const all=visible(), live=all.filter(d=>['live','waiting','stale'].includes(d.connection)).length;
+  rules().observe(all);
   const pick=all.find(d=>d.id===selection);
   const owner=actual?.owner;
   const online=sample?'Sample data':lost?'Reconnecting':!data.enabled?'Monitoring off':live+' / '+all.length+' connected';
@@ -327,8 +367,9 @@ function render(){
   update($('signal'),'<span class="signal '+(sample||lost?'amber':live?'green':'muted')+'"><i></i>'+online+'</span>');
   const canExpand=document.fullscreenEnabled;
   update($('tools'),(sample&&owner?action('real','Exit preview','primary'):!sample&&owner&&!data.enabled?action('start','Start monitoring','primary'):'')+
+    ((sample||owner)&&workshop?'<button class="btn openShop" data-do="workshop" aria-label="Workshop" title="Workshop">'+ico('shop',19)+'<span>Workshop</span></button>':'')+
     (!pick?iconButton('display','moon','TV and OLED settings'):'')+
-    (owner&&!sample?iconButton('desktop','bell',alerts.enabled()?'Desktop alerts on':'Desktop alerts','aria-pressed="'+alerts.enabled()+'"'):'')+
+    iconButton('desktop','bell',rules().settings.enabled?'Alert settings':'Alert settings · Muted','aria-pressed="'+(!sample&&owner&&alerts.enabled()&&rules().settings.enabled)+'"')+
     (owner&&!sample&&data.enabled?iconButton('share','screen','Open on another screen'):'')+
     (canExpand?iconButton('full',document.fullscreenElement?'shrink':'expand',document.fullscreenElement?'Exit full screen':'Full screen'):'')+
     (owner&&!sample?iconButton('settings','gear','Settings'):sample&&!owner?iconButton('about','gear','About this preview'):''));
@@ -343,7 +384,7 @@ function render(){
     $('detail').removeAttribute('data-printer');
     renderOverview();
   }
-  document.title=(pick?pick.name+' · ':'')+'Print Circuit';
+  document.title=(pick?pick.name+' · ':'')+(sample?'Sample room · ':'')+'Print Circuit';
 }
 function select(id,push=true){
   if(arranging)finishArrange();
@@ -416,9 +457,38 @@ function positionPicker(id){
   modal('Move '+esc(printer.name),'<div class="dialogBody"><p>Choose the new position. Other printers shift to make room.</p><div class="positions">'+rows.map((d,i)=>'<button data-move="'+id+'" data-slot="'+(i+1)+'" '+(d.id===id?'disabled':'')+'><b>'+String(i+1).padStart(2,'0')+'</b><span>'+esc(d.name)+'</span></button>').join('')+'</div></div>');
 }
 function desktopSettings(){
-  const enabled=alerts.enabled(),blocked=window.Notification?.permission==='denied';
-  const note=!alerts.supported()?'Desktop alerts are unavailable in this browser.':blocked?'Notifications are blocked. Allow them for this site in your browser’s permissions.':'Only new pauses, failed jobs and print-blocking errors. No sounds or completion reminders. Related alerts are grouped and repeats are limited.';
-  modal('Desktop alerts','<div class="dialogBody"><h3>'+(enabled?'On':'Off')+' in this browser</h3><p>'+note+'</p><p>Keep a dashboard tab open. It can be minimized.</p></div><div class="dialogFoot">'+action('close','Close','link')+(alerts.supported()&&!blocked?action('toggleDesktop',enabled?'Turn off':'Enable alerts','primary'):'')+'</div>');
+  const enabled=alerts.enabled(),blocked=window.Notification?.permission==='denied',prefs=rules().settings;
+  const check=(id,name)=>'<label class="noticeSetting">'+name+'<input type="checkbox" data-notice="'+id+'" '+(prefs[id]?'checked':'')+'></label>';
+  const desktop=sample?'Sample settings are separate. Desktop notifications are off in this preview.':
+    !actual?.owner?'Desktop notifications are only available on the host PC.':
+    !alerts.supported()?'This browser does not support desktop notifications.':
+    blocked?'Desktop alerts are blocked by your browser.':
+    'New pauses, failures and blocking errors only. No sounds or completion reminders. Keep a tab open.'+
+    action('toggleDesktop',enabled?'Turn off desktop alerts':'Enable desktop alerts');
+  modal('Alert settings','<div class="dialogBody noticeSettings">'+check('enabled','Allow alerts on this screen')+
+    '<p>Changes save here automatically. Printer status always stays visible.</p>'+
+    '<fieldset><legend>Notify me about</legend>'+Object.entries(notices.categories).map(([id,title])=>check(id,title)).join('')+
+    '<h3>On the board</h3><div class="noticePair">'+check('top','Top strip')+check('bottom','Bottom strip')+'</div>'+check('animate','Pulse and trace problem cards')+
+    '<h3>Desktop notifications</h3><p>'+desktop+'</p></fieldset></div><div class="dialogFoot">'+
+    (rules().count()?action('restoreAlerts','Show dismissed alerts','link'):'')+action('close','Done','primary')+'</div>');
+  const group=$('modal').querySelector('fieldset');
+  group.disabled=!prefs.enabled;
+  $('modal').querySelector('.noticeSettings').onchange=ev=>{
+    const name=ev.target.dataset.notice;
+    if(!name)return;
+    rules().set(name,ev.target.checked);
+    group.disabled=!prefs.enabled;
+    syncNotices();
+  };
+}
+function syncNotices(){
+  if(!sample&&actual?.owner)alerts.observe(actual.devices,rules().allowed);
+  render();
+}
+function dismissIssues(id){
+  rules().dismiss(activeAlerts().filter(d=>!id||d.id===id));
+  syncNotices();
+  if($('modal').open)showIssues();
 }
 function displaySettings(){
   const delays=[5,10,15,30,60,0].map(n=>'<option value="'+n+'" '+(oled.delay()===n?'selected':'')+'>'+(n?n+' minutes':'Off')+'</option>').join('');
@@ -515,7 +585,11 @@ async function poll(){
     if(ticket!==seq)return;
     syncWindow(result);
     actual=result;lost=false;
-    if(result.owner)alerts.observe(result.devices);
+    if(result.owner){
+      notices?.live.observe(result.devices);
+      alerts.observe(result.devices,notices?.live.allowed);
+    }
+    if(result.owner&&!sample)observeShop();
     render();
     if($('modal').open&&$('pairPin')){
       if(result.sharing){
@@ -532,12 +606,20 @@ async function poll(){
     if(actual?.owner===false || pairKey){
       clearSharedView();
       update($('notice'),'<div class="warning">Screen disconnected. Reconnecting automatically. If sharing stopped, open the new address shown on the PC.</div>');
-    }else if(actual)render();else update($('notice'),'<div class="warning">Waiting for Print Circuit. Open Start Print Circuit on the PC.</div>');
+    }else if(actual){observeShop();render();}else update($('notice'),'<div class="warning">Waiting for Print Circuit. Open Start Print Circuit on the PC.</div>');
   }
 }
 
 async function doAction(a) {
   switch(a) {
+    case 'workshop':case 'rolls':case 'service':{
+      const ctx=shopContext(selection);
+      if(ctx){
+        if(ctx.sample)workshop.observe(ctx);
+        workshop.show(a==='workshop'?'plan':a,ctx,$('modal'),iconButton('close','close','Close'));
+      }
+      break;
+    }
     case 'display':displaySettings();break;
     case 'setDisplay':
       oled.setDelay(Number($('delay').value));oled.setEnabled($('guard').checked);$('modal').close();
@@ -545,12 +627,14 @@ async function doAction(a) {
     case 'saverTest':$('modal').close();moveSaver();document.body.classList.add('previewSaver');clearTimeout(wakePreview.timer);wakePreview.timer=setTimeout(wakePreview,12000);break;
     case 'ticker':pausedTicker=!pausedTicker;save('ticker',pausedTicker?'paused':'running');ticker();break;
     case 'issues':showIssues();break;
+    case 'dismissAll':dismissIssues();break;
+    case 'restoreAlerts':rules().clear();syncNotices();desktopSettings();break;
     case 'desktop':desktopSettings();break;
     case 'toggleDesktop':{
       const on=!alerts.enabled();
       const enabled=await alerts.setEnabled(on);
       if(on&&!enabled){desktopSettings();$('dialogError').textContent='Desktop alerts are still off. Check browser permissions.';return;}
-      $('modal').close();render();message(enabled?'Desktop alerts on':'Desktop alerts off');break;
+      render();desktopSettings();break;
     }
     case 'arrange':arrange();break;
     case 'doneArrange':finishArrange();break;
@@ -563,7 +647,7 @@ async function doAction(a) {
     case 'reset':reset();break;
     case 'full':if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();break;
     case 'settings':settings();break;
-    case 'close':$('modal').close();break;
+    case 'close':$('modal').close();render();break;
     case 'preview':case 'real':$('modal').close();sample=a==='preview';reset();select(null);break;
     case 'about':modal('Sample preview','<div class="dialogBody"><p>These example printers, jobs and readings are fictional. For your own printers, open <b>Start Print Circuit.cmd</b> in the extracted folder on your PC.</p></div>');break;
     case 'share':sharing();break;
@@ -585,6 +669,7 @@ function error(e){
 }
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return;
+  if(b.dataset.dismiss){dismissIssues(b.dataset.dismiss);return;}
   if(b.id==='home'){if(selection)back();else reset();return;}
   if(b.dataset.open){$('modal').close();select(b.dataset.open);return;}
   if(b.dataset.move){customOrder.move(b.dataset.move,Number(b.dataset.slot));$('modal').close();render();return;}
@@ -635,10 +720,14 @@ addEventListener('pagehide',()=>{
   if(actual?.owner===false)clearSharedView();
 });
 addEventListener('pageshow',e=>{if(e.persisted)poll();});
-addEventListener('storage',ev=>{if(ev.key?.startsWith('pr-room-order')&&!arranging)render();});
+addEventListener('storage',ev=>{
+  if(ev.key?.startsWith('pr-room-order')&&!arranging)render();
+  if(ev.key===rules().key){rules().read();syncNotices();}
+});
 selection=hash();
-if(sample)render();else {
+if(sample){observeShop();render();}else {
   poll();
-  const loop=async()=>{if(!document.hidden||alerts.enabled())await poll();setTimeout(loop,3000)};
+  // A minimized owner page still records late meter readings. Paired displays can sleep.
+  const loop=async()=>{if(!document.hidden||actual?.owner||alerts.enabled())await poll();setTimeout(loop,3000)};
   setTimeout(loop,3000);
 }

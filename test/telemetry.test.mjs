@@ -196,3 +196,34 @@ for (const model of ['H3C', 'P3C']) {
     assert.equal(sensor.snapshot().nozzle.current, null)
   })
 }
+
+test('the printer meter accepts late updates on every model and ignores per-job clocks',()=>{
+  for(const model of ['A2L','P1P','H2C','H2S','H3C','X1C','P3C','Printer']){
+    const t=new Telemetry(model)
+    t.ingest({print:{gcode_state:'RUNNING',mc_remaining_time:200,print_time:331,total_time:344,job:{print_time:22}}},100)
+    assert.equal(t.snapshot().lifetimeHours,undefined)
+    assert(t.ingest({print:{printer:{print_time:'415'}}},200))
+    t.ingest({print:{bed_temper:26,printer:{print_time:null}}},300)
+    assert.equal(t.snapshot().lifetimeHours,415)
+    assert.equal(t.snapshot().lifetimeAt,200)
+    assert.equal(t.jobAt,100)
+    t.ingest({print:{gcode_state:'IDLE',printer:{print_time:474}}},3*86400000)
+    assert.equal(t.snapshot().lifetimeHours,474)
+    assert.equal(t.snapshot().lifetimeAt,3*86400000)
+  }
+})
+test('tag aliases can follow rolls without exposing the raw tag',()=>{
+  const t=new Telemetry('P1P')
+  function tray(id,tag_uid) {
+    t.ingest({print:{cooling_fan_speed:'12',ams:{ams:[{id:0,temp:'25.4',tray:[{id,tag_uid,tray_type:'PLA'}]}]}}})
+    return t.snapshot().units[0].slots[id]
+  }
+  const uid='DEAD0000BADF0000'
+  const a=tray(0,uid)
+  assert.ok(a.tag)
+  assert.equal(tray(1,uid.toLowerCase()).tag,a.tag)
+  assert.equal(tray(2,'0000000000000000').tag,undefined)
+  assert.equal(t.snapshot().units[0].temperature,25.4)
+  assert.equal(t.snapshot().fans.Part,12)
+  assert(!JSON.stringify(t.snapshot()).toUpperCase().includes(uid))
+})

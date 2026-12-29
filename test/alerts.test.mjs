@@ -33,9 +33,9 @@ function browser() {
     runInNewContext(source,{window,Date:{now:()=>state.now}});
     return window.PrintroomAlerts;
   }
-  const tick=async (api, devices, ms=3000) => {
+  const tick=async (api, devices, ms=3000, allowed) => {
     state.now+=ms;
-    api.observe(devices);
+    api.observe(devices,allowed);
     await queue;
   };
   return {state,store,tab,tick};
@@ -175,4 +175,37 @@ test('a second unresolved incident is delivered after the quiet period even if t
   await tick(api,[paused,other('failed')],30000);
   assert.equal(state.notifications.length,2);
   assert.match(state.notifications[1].title,/South shelf.*failed/);
+});
+
+test('muted transitions stay quiet after re-enabling, but new issues are delivered',async()=>{
+  const {state,tab,tick}=browser(),api=tab();
+  await api.setEnabled(true);
+  await tick(api,[printing,other('printing')]);
+  await tick(api,[paused,other('failed')],3000,d=>d.id==='device-b');
+  assert.equal(state.notifications.length,1);
+  assert.match(state.notifications[0].title,/South shelf.*failed/);
+  await tick(api,[paused,other('failed')],600000,()=>true);
+  await tick(api,[failed],3000,()=>false);
+  await tick(api,[failed],600000,()=>true);
+  await tick(api,[device('finished')],3000,()=>true);
+  assert.equal(state.notifications.length,1);
+  await tick(api,[printing]);
+  await tick(api,[paused],3000,()=>true);
+  assert.equal(state.notifications.length,2);
+  assert.match(state.notifications[1].title,/North shelf.*paused/);
+});
+
+test('dismissing a pending issue cancels it before a queued notification callback runs',async()=>{
+  const {state,tab,tick}=browser(),api=tab();
+  await api.setEnabled(true);
+  await tick(api,[printing,other('printing')]);
+  await tick(api,[paused,other('printing')]);
+  await tick(api,[paused,other('failed')]);
+  assert.equal(state.notifications.length,1);
+  state.now+=31000;
+  api.observe([paused,other('failed')]);
+  // Dismiss before the queued lock callback runs.
+  api.observe([paused,other('failed')],d=>d.id!=='device-b');
+  await tick(api,[paused,other('failed')],600000,()=>true);
+  assert.equal(state.notifications.length,1);
 });

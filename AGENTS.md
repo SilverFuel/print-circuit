@@ -5,5 +5,5 @@
 - Work from sample data. Tests must never rely on a real printer or user account.
 - Keep the Windows download usable without a package install. Update the setup guide when startup changes.
 - Check Git status and read the relevant files before editing. Keep unrelated changes intact.
-- Run `node --test test/*.test.mjs` and `node launcher/build.mjs`. Run `python -B test/layout.py` and `python -B test/motion.py` for browser changes.
+- Run `node --test test/*.test.mjs` and `node launcher/build.mjs`. For browser changes run all Python tests in `test/` as described in the README.
 - Review staged files for private data. When the user requests publication, push only the reviewed change and verify the remote revision and checks. Never auto-upload a working folder.

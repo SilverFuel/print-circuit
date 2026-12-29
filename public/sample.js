@@ -10,7 +10,7 @@ function sampleFleet() {
     ['A2L','Aurora','printing','Drawer insert',71,48,287,405,4,7],
     ['A2L','Comet','idle',null,null,null,null,null,4,3],
     ['A2L','Vega','printing','Tool organizer',44,53,67,152,4,9],
-    ['A2L','Neptune','idle',null,null,null,null,null,4,2],
+    ['A2L','Neptune','failed','Camera mount',63,0,126,200,4,2],
     ['P1P','Phoenix','finished','Mounting bracket',100,0,132,132,0,2],
     ['P1P','Echo','unknown',null,null,null,null,null,0,8,'unseen']
   ];
@@ -18,17 +18,19 @@ function sampleFleet() {
     const active=['printing','paused'].includes(state);
     const slots=Array.from({length:n},(_,j)=>{
       const color=palette[(offset+j)%palette.length];
-      return {number:j+1,empty:!color,color,material:color?(j===2?'PETG':'PLA'):null,
+      return {number:j+1,empty:!color,color,material:color?(j===2?'PETG':'PLA'):null,tag:color?'sample'+i+'-'+j:null,
         remaining:color?86-(j*17+i*5)%75:null,active:active&&j===(i===0?5:1)};
     });
     const heat=(current,target)=>({current,target});
     return {id:'example'+i,model,name,state,job,percent,minutes,layer,layers,
       location:['North bench','North bench','East wall','East wall','East wall','Rack A · 1','Rack A · 2','Rack A · 3','Rack A · 4','South bench','South bench'][i],
-      connection,age:connection==='live'?3000:null,
+      connection,age:connection==='live'?3000:null,lifetimeHours:connection==='live'?328+i*103:null,lifetimeAt:Date.now(),
       nozzle:active?heat(220,220):heat(26,0),bed:active?heat(55,55):heat(25,0),
       chamber:i<5?heat(active?35:24,0):heat(null,null),tool:i===0?'T6':null,speed:active?'Standard':null,
-      fault:i===2?'Filament runout':null,
-      units:n?[{name:n===9?'AMS 3H':n===7?'AMS 3P':'AMS 1',humidity:n===9?null:28,zones:n===9?[{name:'Z1',humidity:33},{name:'Z2',humidity:28}]:[],slots}]:[]};
+      fault:i===2?'Filament runout':i===8?'Print failed':null,
+      faultDetail:i===8?'Nozzle blocked. Check the hotend in Bambu Studio.':null,
+      fans:active?{Part:12,Auxiliary:5,Chamber:7}:null,
+      units:n?[{name:n===9?'AMS 3H':n===7?'AMS 3P':'AMS 1',temperature:31,humidity:n===9?null:28,zones:n===9?[{name:'Z1',humidity:33},{name:'Z2',humidity:28}]:[],slots}]:[]};
   });
   return {devices,enabled:true,sample:true};
 }

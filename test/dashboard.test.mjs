@@ -329,7 +329,7 @@ test('command-line monitoring starts immediately and serves only the approved bo
   await app.listen();
   assert(mon.enabled);
   const owner=endpoints[0];
-  for(const file of ['/motion.js','/motion.css','/board.css','/printer.svg']){
+  for(const file of ['/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/planner.css','/supplies.css','/records.css','/workshop.css']){
     assert.equal((await owner(file)).status,200,file);
   }
   for(const file of ['/server.mjs','/retired.json','/custom.js','/images/../style.css']){
@@ -425,4 +425,21 @@ test('paired screen removes sensitive details on loss, retaining the key only fo
     assert.equal(tab.sessionStorage.getItem(),response===401?'':'screen-key');
   }
   assert.equal(element('pair').hidden,false);
+});
+
+test('paired screens never receive the owner meter or reusable tag aliases',t=>{
+  const {mon,find,connections}=setup(t);
+  mon.start();
+  find();
+  connections[0].onReport({print:{printer:{print_time:315},ams:{ams:[{id:0,tray:[
+    {id:0,tag_uid:'ABCDEF1234567890',tray_type:'PLA'}
+  ]}]}}});
+  const local=mon.snapshot().devices[0];
+  const remote=mon.snapshot(false).devices[0];
+  assert.equal(local.lifetimeHours,315);
+  assert.ok(local.units[0].slots[0].tag);
+  assert.equal(remote.lifetimeHours,undefined);
+  assert.equal(remote.lifetimeAt,undefined);
+  assert.equal(remote.units[0].slots[0].tag,undefined);
+  assert.equal(remote.units[0].slots[0].material,'PLA');
 });
