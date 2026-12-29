@@ -1,0 +1,220 @@
+import { isUtf8 } from 'node:buffer';
+import crypto from 'node:crypto';
+import dgram from 'node:dgram';
+import { isIPv4 } from 'node:net';
+import tls from 'node:tls';
+
+function privateAddress(ip) {
+  if (!isIPv4(ip)) return false;
+  const [a, b] = ip.split('.').map(Number);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function validSerial(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9]{6,32}$/.test(value);
+}
+
+function label(value = '') {
+  return value.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} ._()+-]/gu, '')
+    .replace(/ +/g, ' ').trim().slice(0, 64);
+}
+
+function announcement(data, ip) {
+  if (!privateAddress(ip) || data.length > 8192 || !isUtf8(data)) return;
+  const [request, ...lines] = data.toString().split(/\r?\n/);
+  if (!/^NOTIFY \* HTTP\/1\.1$/i.test(request)) return;
+  const fields = new Map();
+  for (const line of lines) {
+    if (!line) break;
+    const colon = line.indexOf(':');
+    if (colon < 1) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    if (fields.has(key)) return;
+    fields.set(key, line.slice(colon + 1).trim());
+  }
+  const serial = fields.get('usn');
+  if (fields.get('nt')?.toLowerCase() !== 'urn:bambulab-com:device:3dprinter:1'
+      || fields.get('nts')?.toLowerCase() === 'ssdp:byebye' || !validSerial(serial)) return;
+  // Location and other advertised addresses are untrusted. Use only the sender.
+  return { serial, ip, name: label(fields.get('devname.bambu.com')),
+    model: label(fields.get('devmodel.bambu.com')) };
+}
+
+export function discover(onFound, onError) {
+  const sockets = new Set();
+  function close(socket) {
+    if (!sockets.delete(socket)) return;
+    try { socket.close(); } catch { /* May have failed before binding. */ }
+  }
+  for (const port of [2021, 1990]) {
+    let socket;
+    const failed = () => {
+      if (socket && !sockets.has(socket)) return;
+      close(socket);
+      onError(`Cannot listen on UDP port ${port}. You can still enter a printer manually.`);
+    };
+    try {
+      socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      sockets.add(socket);
+      socket.on('error', failed);
+      socket.on('message', (data, peer) => {
+        if (!sockets.has(socket)) return;
+        const info = announcement(data, peer.address);
+        if (info) onFound(info);
+      });
+      socket.bind(port, '0.0.0.0', () => {
+        if (!sockets.has(socket)) return;
+        try { socket.addMembership('239.255.255.250'); }
+        catch { onError('Multicast unavailable. Listening for local broadcasts only.'); }
+      });
+    } catch { failed(); }
+  }
+  return () => { for (const socket of sockets) close(socket); };
+}
+
+// Listen only. The sole outgoing packets are CONNECT, SUBSCRIBE and PINGREQ.
+function field(text) {
+  const bytes = Buffer.from(text);
+  return Buffer.concat([Buffer.from([bytes.length >> 8, bytes.length & 255]), bytes]);
+}
+
+function packet(type, ...parts) {
+  const body = Buffer.concat(parts);
+  const header = [type];
+  let size = body.length;
+  do {
+    header.push((size & 127) | (size > 127 ? 128 : 0));
+    size >>>= 7;
+  } while (size);
+  return Buffer.concat([Buffer.from(header), body]);
+}
+
+// Keep just one bounded frame in progress, even for byte-at-a-time input.
+function decoder(consume) {
+  let type, body, offset = 0, size = 0, shift = 0;
+  return chunk => {
+    let pos = 0;
+    while (pos < chunk.length) {
+      if (type === undefined) {
+        type = chunk[pos++];
+        continue;
+      }
+      if (!body) {
+        const byte = chunk[pos++];
+        size += (byte & 127) << shift;
+        if (size > 1024 * 1024 || (shift && !byte)) throw new Error('Invalid packet size');
+        if (byte & 128) {
+          shift += 7;
+          if (shift > 14) throw new Error('Invalid packet size');
+          continue;
+        }
+        body = Buffer.allocUnsafe(size);
+      }
+      const count = chunk.copy(body, offset, pos, pos + size - offset);
+      pos += count;
+      offset += count;
+      if (offset === size) {
+        consume(type, body);
+        type = body = undefined;
+        offset = size = shift = 0;
+      }
+    }
+  };
+}
+
+export function subscribe({ ip, serial, code, ca, onReport, onStatus }) {
+  let socket, deadline, heartbeat, verified = false, pingPending = false;
+  let phase = 'tls';
+  function finish(reason) {
+    if (phase === 'closed') return;
+    phase = 'closed';
+    clearTimeout(deadline);
+    clearInterval(heartbeat);
+    socket?.destroy();
+    if (reason) onStatus('disconnected', reason);
+  }
+  const stop = () => finish();
+  onStatus('connecting', '');
+  if (!privateAddress(ip) || !validSerial(serial) || typeof code !== 'string'
+      || !code.trim() || code.length > 128 || typeof ca !== 'string' || !ca.trim()) {
+    finish('Check the printer address, serial, access code and certificate.');
+    return stop;
+  }
+  const topic = field(`device/${serial}/report`);
+  const certificateError = 'Could not verify the printer certificate.';
+
+  function send(bytes) {
+    try { socket.write(bytes); }
+    catch { finish('Lost the printer connection.'); }
+  }
+
+  function receive(type, data) {
+    if (phase === 'closed') return;
+    if (phase === 'login' && type === 0x20 && data.length === 2 && data[0] === 0) {
+      if (data[1]) return finish(data[1] === 4 || data[1] === 5
+        ? 'Printer refused access. Check the access code.' : 'Printer refused the connection.');
+      phase = 'subscription';
+      return send(packet(0x82, Buffer.from([0, 1]), topic, Buffer.from([0])));
+    }
+    if (phase === 'subscription' && type === 0x90 && data.length === 3 && data.readUInt16BE() === 1) {
+      if (data[2] !== 0) return finish('Printer refused the status subscription.');
+      phase = 'reports';
+      clearTimeout(deadline);
+      heartbeat = setInterval(() => {
+        if (pingPending) return finish('Printer stopped responding.');
+        pingPending = true;
+        send(Buffer.from([0xc0, 0]));
+      }, 15_000);
+      onStatus('connected', '');
+      return;
+    }
+    if (phase === 'reports' && type === 0xd0 && !data.length && pingPending) {
+      pingPending = false;
+      return;
+    }
+    // A matching retained report can arrive before SUBACK (MQTT 3.8.4).
+    if ((phase === 'subscription' || phase === 'reports') && (type === 0x30 || type === 0x31)) {
+      if (!data.subarray(0, topic.length).equals(topic)) return;
+      const payload = data.subarray(topic.length);
+      if (!isUtf8(payload)) return;
+      let report;
+      try { report = JSON.parse(payload.toString()); } catch { return; }
+      if (report && typeof report === 'object' && !Array.isArray(report)) onReport(report, type === 0x31);
+      return;
+    }
+    finish('Unexpected printer response.');
+  }
+
+  try {
+    socket = tls.connect({
+      host: ip, port: 8883, ca, rejectUnauthorized: true, minVersion: 'TLSv1.2',
+      // Node checks the chain first. Match the exact serial, never a wildcard.
+      checkServerIdentity(_host, cert) {
+        verified = false;
+        try {
+          verified = cert.subject?.CN === serial || new crypto.X509Certificate(cert.raw)
+            .checkHost(serial, { subject: 'never', wildcards: false }) === serial;
+        } catch { /* Missing or unreadable certificate. */ }
+        if (!verified) return new Error(certificateError);
+      }
+    });
+    deadline = setTimeout(() => finish('Printer connection timed out.'), 15_000);
+    socket.on('error', error => finish(/CERT|ISSUER|SELF_SIGNED|VERIFY/.test(error.code)
+      || error.message === certificateError ? certificateError : 'Could not reach the printer.'));
+    socket.once('close', () => finish('Printer connection closed.'));
+    socket.once('secureConnect', () => {
+      if (phase === 'closed') return;
+      if (!verified || !socket.authorized) return finish(certificateError);
+      phase = 'login';
+      const client = 'pr' + crypto.randomBytes(8).toString('hex');
+      send(packet(0x10, field('MQTT'), Buffer.from([4, 0xc2, 0, 30]),
+        field(client), field('bblp'), field(code)));
+    });
+    const read = decoder(receive);
+    socket.on('data', chunk => {
+      if (phase === 'closed') return;
+      try { read(chunk); } catch { finish('Could not read the printer report.'); }
+    });
+  } catch { finish('Could not open a secure printer connection.'); }
+  return stop;
+}

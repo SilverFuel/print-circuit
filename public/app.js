@@ -1,0 +1,644 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const icons={
+ moon:'<path d="M20.7 14.5A9 9 0 0 1 9.5 3.3a9 9 0 1 0 11.2 11.2Z"/><path d="M17 3v6m-3-3h6"/>',
+ pin:'<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>',
+ move:'<path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4"/>',
+ bell:'<path d="M6 9a6 6 0 0 1 12 0c0 5 2 5 2 8H4c0-3 2-3 2-8ZM10 21h4M12 2v1"/>',
+ pause:'<path stroke-width="3" d="M8 5v14M16 5v14"/>',
+ play:'<path fill="currentColor" d="M7 4v16l12-8Z"/>',
+ grip:'<path stroke-width="3.2" d="M8 5h.01M8 12h.01M8 19h.01M16 5h.01M16 12h.01M16 19h.01"/>',
+ wall:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M9 4v14m6-14v14M2 11h20"/>',
+ grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+ list:'<path d="M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2"/>',
+ find:'<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>',
+ down:'<path d="m6 9 6 6 6-6"/>',left:'<path d="m15 5-7 7 7 7"/>',right:'<path d="m9 5 7 7-7 7"/>',
+ arrow:'<path d="M20 12H4m7 7-7-7 7-7"/>',close:'<path d="M6 6l12 12M18 6 6 18"/>',
+ sort:'<path d="M3 5h13M3 10h10M3 15h7m9-6v11l-4-4m4 4 3-4"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+ layer:'<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+ bed:'<path d="M2 15h20v4H2zM6 4c-4 4 3 4 0 8m6-8c-4 4 3 4 0 8m6-8c-4 4 3 4 0 8"/>',
+ nozzle:'<path d="M6 3h12v4H6zM4 10h16v5H4zM8 15v2l4 4 4-4v-2M9 7v3m6-3v3"/>',
+ chamber:'<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0ZM12 10v7m6-12h2m-2 4h2"/>',
+ droplet:'<path d="M12 2c-2 5-7 9-7 13a7 7 0 1 0 14 0c0-4-5-8-7-13Z"/>',
+ cube:'<path d="m12 2 9 5v10l-9 5-9-5V7zm0 20V12m9-5-9 5-9-5m4.5-2.5 9 5"/>',
+ done:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+ warn:'<path d="m10 4-8 14a2 2 0 0 0 2 3h16a2 2 0 0 0 2-3L14 4a2.3 2.3 0 0 0-4 0ZM12 9v5m0 3h.01"/>',
+ wifi:'<path d="M2 8q10-9 20 0M5 12q7-7 14 0m-11 4q4-4 8 0m-4 4h.01"/>',
+ off:'<path d="m3 3 18 18M2 8q2-2 4-2.2M11 4q6-1 11 4m-17 4q3-3 6-3m5 1 3 2M8 16q4-4 8 0m-4 4h.01"/>',
+ expand:'<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>',
+ shrink:'<path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/>',
+ gear:'<path d="M10 2h4l.7 2.5 2.2 1.3 2.6-.6 2 3.5-1.9 2v2.6l1.9 2-2 3.5-2.6-.6-2.2 1.3L14 22h-4l-.7-2.5-2.2-1.3-2.6.6-2-3.5 1.9-2v-2.6l-1.9-2 2-3.5 2.6.6 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/>',
+ screen:'<rect x="2" y="4" width="15" height="12" rx="2"/><path d="M6 20h7m-4-4v4"/><rect x="15" y="9" width="7" height="12" rx="1.5" fill="var(--bg)"/>',
+ spool:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="m16 20 5 1"/>',
+ air:'<path d="M3 8h10a3 3 0 1 0-3-3M2 12h17a2 2 0 1 0-2-2M4 16h8a3 3 0 1 1-3 3"/>'
+};
+function ico(name,s=18){return '<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';}
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iconButton=(action,icon,title,extra='')=>'<button class="icon" data-do="'+action+'" title="'+esc(title)+'" aria-label="'+esc(title)+'" '+extra+'>'+ico(icon,20)+'</button>';
+const action=(id,label,cls='')=>'<button class="btn '+cls+'" data-do="'+id+'">'+label+'</button>';
+function update(el,html){if(el.source!==html){el.innerHTML=html;el.source=html;}}
+function get(key){try{return localStorage.getItem('pr-'+key)}catch{return null}}
+function save(key,v){try{localStorage.setItem('pr-'+key,v)}catch{}}
+let layout=['wall','list'].includes(get('layout'))?get('layout'):'grid', filter='all', selection=null, actual=null, sample=location.protocol==='file:', lost=false, pairKey=sessionKey(), restoreScroll=0, lastFocus=null;
+function sessionKey(){try{return sessionStorage.getItem('printroom-screen')||''}catch{return ''}}
+const demo=sampleFleet();
+let arranging=false,pausedTicker=get('ticker')==='paused',positions=new Map();
+const customOrder=window.PrintroomOrder;
+const alerts=window.PrintroomAlerts;
+const oled=window.PrintCircuitOLED;
+const motion=window.PrintCircuitMotion;
+const dataset=()=>sample?demo:actual;
+const visible=()=>dataset()?.devices.filter(d=>!d.hidden)??[];
+const shortTime=m=>m==null?'—':m===0?'<1m':(m>=60?Math.floor(m/60)+'h ':'')+(m%60?m%60+'m':'').trim();
+const ageText=t=>t==null?'No report yet':t<10000?'Just now':t<60000?Math.floor(t/1000)+'s ago':shortTime(Math.floor(t/60000))+' ago';
+const degree=v=>v==null?'—':Math.round(v)+'°';
+const info={
+  printing:['Printing','green'],paused:['Paused','amber'],preparing:['Preparing','blue'],idle:['Idle','muted'],finished:['Finished','blue'],failed:['Failed','red'],unknown:['Partial','muted'],
+  saved:['Saved','muted'],waiting:['Waiting','muted'],searching:['Finding','muted'],connecting:['Connecting','muted'],stale:['Stale','amber'],unseen:['Not found','muted'],disconnected:['Disconnected','muted'],lost:['Disconnected','red']
+};
+function key(d){return lost&&!sample?'lost':d.connection==='live'?d.state:d.connection;}
+const needs=d=>['paused','failed'].includes(key(d)) || (d.connection==='live' && d.fault && key(d)!=='lost');
+const active=d=>['printing','preparing','paused'].includes(key(d));
+const reporting=d=>d.connection==='live' && key(d)!=='lost';
+const partial=d=>key(d)==='unknown'&&[d.percent,d.minutes,d.layer,d.job].some(v=>v!=null);
+const nameOf=d=>d.model==='X1C'?'X1 Carbon':d.model;
+const slotColor=s=>/^#[a-f\d]{6}$/i.test(s?.color)?s.color:'#666e79';
+const slots=d=>reporting(d)?(d.units||[]).flatMap(u=>u.slots):[];
+function status(d) {
+  const [label,color]=reporting(d)&&d.state!=='unknown' ? info[d.state]||info.unknown : ['Job unknown','muted'];
+  const k=key(d),flag=({printing:'go',preparing:'caution',paused:'caution',failed:'stop',finished:'check'})[k];
+  const meter=k==='printing'&&d.percent!=null?'<span aria-hidden="true" class="miniTrack"><i style="width:'+d.percent+'%"></i></span>':'';
+  return '<span class="status '+color+' '+(flag||'')+(k==='paused'?' paused':'')+'">'+(flag?'<span aria-hidden="true" class="flag"></span>':'<i></i>')+label+meter+'</span>';
+}
+function linkStatus(d){
+  const link=lost&&!sample?'lost':d.connection;
+  const linked=['live','waiting','stale'].includes(link);
+  const label=link==='stale'?'Data stale':linked?'Connected':(info[link]||info.disconnected)[0];
+  return '<span class="connection '+(linked?'linked':'')+'"><i></i>'+label+'</span>';
+}
+function alertReason(d) {
+  const msg=String(d.faultDetail||d.fault||'').split(' · ').slice(d.faultDetail?.includes(' · ')?1:0).join(' · ');
+  const brief=msg.split(/(?:[.!?]\s|, which )/)[0].replace(/[.!]$/,'');
+  if(brief)return brief.length>92?brief.slice(0,89)+'…':brief;
+  return d.state==='failed'?'Print failed':'Print paused';
+}
+function finishTime(d){
+  if(key(d)!=='printing'||!Number.isFinite(d.minutes)||d.minutes<0)return Infinity;
+  if(!sample&&(!Number.isFinite(d.estimateAt)||Date.now()-d.estimateAt>125000))return Infinity;
+  return (d.estimateAt??Date.now())+d.minutes*60000;
+}
+function timeLabel(at){
+  const t=new Date(at);
+  const time=t.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  return t.toDateString()===new Date().toDateString()?time:t.toLocaleDateString([],{weekday:'short'})+' '+time;
+}
+function finishBoard(all) {
+  const leader=all.map(d=>({d,at:finishTime(d)})).filter(x=>Number.isFinite(x.at)).sort((a,b)=>a.at-b.at)[0];
+  const flag='<span class="finishFlag" aria-hidden="true"></span><span class="nextLabel">Next finish</span>';
+  const d=leader?.d;
+  update($('finish'),d?'<button data-open="'+d.id+'" class="nextJob" title="'+esc([d.name,d.location,d.job].filter(Boolean).join(' · '))+'">'+flag+
+    '<b>'+esc(d.name)+'</b><span class="finishAt">'+esc(timeLabel(leader.at))+'</span><span class="finishLeft">'+esc(shortTime(d.minutes))+' left</span></button>':
+    '<div class="nextJob noEstimate">'+flag+'<b>No estimate yet</b></div>');
+  motion?.leader($('finish'),d?.id);
+  const running=all.filter(active).length,issues=activeAlerts();
+  const brief=lost&&!sample?'Reconnecting':!dataset().enabled?'Monitoring off':running?running+' active':
+    all.some(t=>!reporting(t)||t.state==='unknown')?'Status incomplete':'No active prints';
+  update($('floating'),'<b>'+esc(brief)+'</b>'+
+    (d?'<span>Next · '+esc(d.name)+' · '+esc(timeLabel(leader.at))+'</span>':'')+
+    (issues.length?'<span class="saverAlert">'+issues.length+' need attention</span>':'')+
+    (sample?'<small>Sample data</small>':''));
+}
+function activeAlerts(){
+  return visible().filter(needs).sort((a,b)=>Number(b.state==='failed')-Number(a.state==='failed')||Number(b.state==='paused')-Number(a.state==='paused'));
+}
+function ticker(){
+  const issues=activeAlerts();
+  const shown=issues.length>0;
+  document.body.classList.toggle('hasRails',shown);
+  const headlines=issues.map(d=>'<span class="bulletin"><b>'+esc(d.name)+'</b>'+(d.location?'<span>'+esc(d.location)+'</span>':'')+
+    '<em>'+esc(alertReason(d))+'</em></span>').join('');
+  for(const [i,rail] of [$('topRail'),$('bottomRail')].entries()){
+    rail.hidden=!shown;
+    if(!shown){update(rail,'');continue;}
+    const railText=issues.map(d=>[d.name,d.location,alertReason(d)].filter(Boolean).join(' · ')).join('   /   ');
+    const line='<span class="crawl">'+headlines+'</span>';
+    const html='<button data-do="issues" class="alertTag">'+ico('warn',15)+'<span>Alerts</span> '+issues.length+'</button>'+
+      '<button data-do="issues" class="viewport" aria-label="'+esc(railText)+'"><span class="runner" aria-hidden="true">'+line.repeat(8)+'</span></button>'+
+      '<span class="motion"></span>';
+    if(rail.source!==html){
+      update(rail,html);
+      const run=rail.querySelector('.runner'),width=run.firstChild.offsetWidth;
+      const duration=Math.max(12,width/42);
+      run.style.animationDuration=duration+'s';
+      run.style.animationDelay=-(i?duration*.5:0)+'s';
+    }
+    update(rail.querySelector('.motion'),iconButton('ticker',pausedTicker?'play':'pause',pausedTicker?'Resume alert scroll':'Pause alert scroll'));
+  }
+  document.body.classList.toggle('tickerStopped',pausedTicker);
+}
+function showIssues(){
+  const issues=activeAlerts();
+  modal('Printer alerts','<div class="dialogBody">'+issues.map(d=>'<button data-open="'+d.id+'" class="incident"><span><b>'+esc(d.name)+'</b> '+esc(d.location)+'</span><span>'+esc(alertReason(d))+'</span>'+ico('right')+'</button>').join('')+'</div>');
+}
+// Standalone source checkouts have no artwork from the local Studio install.
+const missingImages=new Set();
+document.addEventListener('error',ev=>{
+  const img=ev.target;
+  if(!img.matches?.('img.machine')||img.getAttribute('src')==='printer.svg')return;
+  missingImages.add(img.getAttribute('src'));
+  img.src='printer.svg';
+},true);
+function printImage(d) {
+  if(d.model==='Printer')return ico('cube',55);
+  const model=d.model.replaceAll(' ','-');
+  const path='images/'+model+'.png';
+  return '<img class="machine" draggable="false" src="'+(missingImages.has(path)?'printer.svg':esc(path))+'" alt="">';
+}
+function getHint(d) {
+  const k=key(d);
+  return ({unknown:'Listening for updates',saved:'Monitoring is off',waiting:'Waiting for a report',searching:'Listening on the network',connecting:'Verifying connection',stale:'Last report '+ageText(d.age),disconnected:d.reason||'Connection interrupted',unseen:'No local announcement',lost:'Dashboard server unavailable',idle:'No active print',finished:'Print complete',preparing:'Getting started',failed:'Check Bambu Handy',paused:'Check Bambu Handy'})[k]||'Awaiting job details';
+}
+function matches(d,f){
+  const k=key(d);
+  return f==='all'||(f==='attention'?needs(d):f==='printing'?['printing','preparing'].includes(k):f==='other'?!['printing','paused','failed','idle','finished','preparing'].includes(k):k===f);
+}
+function sorted(){
+  const q=$('search').value.trim().toLowerCase(), order=$('order').value;
+  const arr=customOrder.sort(visible()).filter(d=>matches(d,filter) && [d.name,d.model,d.location,d.job].join(' ').toLowerCase().includes(q));
+  const rank=d=>needs(d)?0:active(d)?1:reporting(d)?2:3;
+  const eta=finishTime;
+  return arr.sort((a,b)=>order==='status'?rank(a)-rank(b):order==='soon'?eta(a)-eta(b):['name','model'].includes(order)?a[order].localeCompare(b[order],undefined,{numeric:true}):0);
+}
+const part=(icon,txt,cls='')=>'<span class="part '+cls+'">'+ico(icon,16)+txt+'</span>';
+function filamentStrip(d) {
+  const all=slots(d),shown=all.slice(0,9), live=all.find(s=>s.active);
+  if(!all.length)return '';
+  if(live&&!shown.includes(live))shown[8]=live;
+  return '<span class="filaments" aria-label="'+all.length+' filament slots">'+shown.map(s=>'<i class="'+(s.empty?'empty':!s.color?'unset':'')+(s.active?' using':'')+'" title="Slot '+s.number+' · '+esc(s.empty?'Empty':s.material||'Unknown')+'" style="--fil:'+slotColor(s)+'"></i>').join('')+(all.length>9?'<small>+'+(all.length-9)+'</small>':'')+'</span>';
+}
+function progress(d){
+  return '<span class="track '+(d.percent==null?'pending':'')+'"><i style="width:'+(d.percent??0)+'%"></i></span>';
+}
+function metric(d) {
+  const k=key(d),job=active(d)||k==='finished'||k==='failed'||partial(d);
+  const pct=job&&d.percent!=null?'<strong>'+Math.round(d.percent)+'<em>%</em></strong>':'';
+  const main=pct||'<strong class="text">'+esc(({idle:'Standby',finished:'Complete',paused:'Paused',failed:'Stopped',preparing:'Preparing',printing:'Printing',unknown:'Listening',stale:'Stale',waiting:'Syncing',saved:'Saved',searching:'Searching',connecting:'Connecting'})[k]||'No signal')+'</strong>';
+  const layer=job&&d.layer!=null?part('layer','Layer '+d.layer+(d.layers!=null?' / '+d.layers:'')):'';
+  let sub=job&&d.minutes!=null&&k!=='finished'&&k!=='failed'?part('clock',esc(shortTime(d.minutes))+' left','lefttime'):k==='finished'?part('done','Print complete','done'):'';
+  if (!sub&&!layer && !d.fault) sub='<span class="hint">'+esc(getHint(d))+'</span>';
+  const title=needs(d)?part('warn',esc(alertReason(d)),'issue'):partial(d)?part('wifi','Partial reading','filename'):job&&d.job?part('cube',esc(d.job),'filename'):'';
+  return '<span class="metric">'+main+sub+layer+'</span><span class="job">'+title+'</span>'+(job?progress(d):'<span class="track off"></span>');
+}
+function card(d) {
+  const k=key(d), tone=info[k]?.[1]||'muted';
+  let footer='';
+  if(reporting(d)){
+    if(d.nozzle?.current!=null)footer+=part('nozzle',degree(d.nozzle.current),'hot');
+    if(d.bed?.current!=null)footer+=part('bed',degree(d.bed.current),'warm');
+    if(!footer)footer=part('wifi','Receiving updates');
+    footer+=filamentStrip(d);
+  }else if(k==='saved')footer=part('off','Monitoring off');
+  else footer=part(['waiting','searching','connecting'].includes(k)?'wifi':'off',d.age==null?'No report yet':ageText(d.age));
+  const number=String(positions.get(d.id)).padStart(2,'0');
+  const badge='<span class="place'+(arranging?' dragHandle':'')+'">'+(arranging?ico('grip'): '')+number+'</span>';
+  const place=d.location?'<span class="placeName" title="'+esc(d.location)+'">'+ico('pin',13)+esc(d.location)+'</span>':'';
+  return '<button class="card '+tone+(needs(d)?' flagged':'')+'" data-id="'+d.id+'">'+edge(d)+badge+'<span class="identity"><b>'+esc(d.name)+'</b><span>Bambu Lab '+esc(nameOf(d))+'</span></span>'+
+    '<span class="statuses">'+status(d)+linkStatus(d)+'</span><span class="photo">'+printImage(d)+'</span>'+metric(d)+'<span class="foot">'+footer+'</span>'+place+'</button>';
+}
+function edge(d){
+  return needs(d)?'<svg aria-hidden="true" class="issueEdge" width="100%" height="100%"><rect width="100%" height="100%" rx="13" pathLength="100"/></svg>':'';
+}
+
+function fitWall(){
+  const fleet=$('fleet');
+  if(layout!=='wall'||$('overview').hidden)return;
+  const n=fleet.children.length;
+  if(!n)return;
+  const zoom=parseFloat(getComputedStyle(document.documentElement).zoom)||1;
+  const w=fleet.clientWidth,h=(innerHeight-fleet.getBoundingClientRect().top-scrollY-$('bottomRail').getBoundingClientRect().height)/zoom-10;
+  let best={score:-Infinity};
+  for(let cols=1;cols<=Math.min(n,Math.max(1,Math.floor((w+10)/230)));cols++){
+    const rows=Math.ceil(n/cols),cw=(w+10)/cols-10,ch=(h+10)/rows-10;
+    const score=Math.min(cw/1.54,ch)-Math.abs(cw/ch-1.54)*5-(rows*cols-n)*5;
+    if(score>best.score)best={cols,ch,score};
+  }
+  fleet.style.setProperty('--cols',best.cols||1);
+  fleet.style.setProperty('--height',Math.min(390,Math.max(innerWidth<730?172:134,best.ch||150))+'px');
+  fleet.classList.toggle('short',best.ch<(innerWidth>=1800?296:235));
+  fleet.classList.toggle('tiny',best.ch<170);
+}
+function renderOverview(){
+  const all=customOrder.sort(visible());
+  positions=new Map(all.map((d,i)=>[d.id,i+1]));
+  $('arrange').disabled=all.length<2;
+  $('arrangeBar').hidden=!arranging;
+  const categories=[['all','All printers',''],['printing','Printing','green'],['attention','Attention','amber'],['finished','Finished','blue'],['idle','Idle','muted'],['other','Incomplete','muted']];
+  update($('filters'),categories.map(([id,title,c])=>{
+    const n=all.filter(d=>matches(d,id)).length;
+    if(!n&&filter!==id &&id!=='all')return '';
+    return '<button class="filter '+c+'" data-filter="'+id+'" aria-pressed="'+(filter===id)+'">'+(c?'<i></i>':'')+title+' <span>'+n+'</span></button>';
+  }).join(''));
+  update($('layout'),['grid','list','wall'].map(a=>iconButton(a,a,a==='wall'?'Wall view · Fit to screen':a==='list'?'List view':'Grid view','aria-pressed="'+(layout===a)+'"')).join(''));
+  const fleet=$('fleet'),arr=sorted();
+  if(arranging&&fleet.querySelector('.dragging'))return;
+  if(!fleet.classList.contains(layout))fleet.className=layout;
+  if(!arr.length) {
+    update(fleet,'<div class="blank">'+ico('find',25)+'<h2>'+(all.length?'No matching printers':'No printers to display')+'</h2>'+(all.length?action('reset','Clear filters'):actual?.owner?action('settings','Manage printers'):'')+'</div>');return;
+  }
+  fleet.source=null;
+  // Reuse tiles, preserving keyboard focus, loaded artwork and scroll position.
+  const keep=new Map([...fleet.children].map(el=>[el.dataset.id,el]));
+  const moved=motion?.positions(fleet,arr);
+  for(const [index,d] of arr.entries()){
+    let tile=keep.get(d.id);keep.delete(d.id);
+    const html=card(d);
+    if(!tile||tile.html!==html) {
+      const template=document.createElement('template');template.innerHTML=html;
+      const el=template.content.firstChild;
+      if(tile){
+        tile.className=el.className;
+        const resume=motion?.retain(tile,el);
+        tile.replaceChildren(...el.childNodes);resume?.();
+      }else tile=el;
+      tile.html=html;
+    }
+    if(fleet.children[index]!==tile)fleet.insertBefore(tile,fleet.children[index]||null);
+    motion?.reading(tile,d.id,key(d),d.percent);
+  }
+  keep.forEach(el=>el.remove());
+  fitWall();
+  moved?.();
+}
+function ams(unit) {
+  const hum=(unit.zones||[]).filter(z=>z.humidity!=null).map(z=>esc(z.name)+' '+z.humidity+'%');
+  if(unit.humidity!=null&&!hum.length)hum.push(unit.humidity+'%');
+  const count=unit.slots.length;
+  return '<section class="panel ams '+(count===1?'single':'')+'"><div class="row"><h3>'+ico('spool',21)+esc(unit.name)+'</h3>'+(hum.length?part('droplet',hum.join(' · '),'humidity'):'')+'</div><div class="trays '+(count===9?'nine':'')+'" style="--count:'+Math.max(count,1)+'">'+unit.slots.map(s=>{
+    const mat=s.empty?'Empty':s.material||'Unknown';
+    return '<div class="tray '+(s.active?'selected':'')+'"><span class="number">'+s.number+'</span><span class="reel '+(!s.color?'blank-reel':'')+'" style="--fil:'+slotColor(s)+'"></span><b>'+esc(mat)+'</b><small>'+(s.active?'Active ': '')+(s.remaining!=null&&!s.empty?s.remaining+'%':'')+'</small></div>';
+  }).join('')+'</div></section>';
+}
+function heat(d,id,label) {
+  const h=reporting(d)?d[id]:null;
+  if(id==='chamber'&&h?.current==null)return '';
+  return '<div class="heat">'+ico(id,22)+'<div><span>'+label+'</span><b>'+degree(h?.current)+(h?.target>0?'<small> / '+degree(h.target)+'</small>':'')+'</b></div></div>';
+}
+function renderDetail(d) {
+  const k=key(d), valid=reporting(d), job=active(d)||['finished','failed'].includes(k)||partial(d);
+  const inUse=slots(d).find(s=>s.active);
+  const num=(label,value)=>'<div><span>'+label+'</span><b>'+value+'</b></div>';
+  const when=Number.isFinite(finishTime(d))?timeLabel(finishTime(d)):null;
+  const jobPanel=job?'<div class="jobname">'+ico('cube',20)+esc(d.job||'Print job')+'</div><div class="bigPct"><strong>'+(d.percent!=null?Math.round(d.percent)+'<em>%</em>':'—')+'</strong>'+
+    ((active(d)||partial(d))&&d.minutes!=null?part('clock',esc(shortTime(d.minutes))+' left'):k==='finished'?part('done','Print complete'):'')+'</div>'+progress(d)+
+    '<div class="numbers">'+num('Layer',d.layer!=null?d.layer+(d.layers!=null?' / '+d.layers:''):'—')+num('Est. finish',when||'—')+num('Speed',esc(d.speed||'—'))+'</div>':
+    '<div class="nojob">'+ico(valid?'cube':'off',34)+'<h2>'+esc(getHint(d))+'</h2><p>'+esc(k==='idle'?'New jobs appear here automatically.':valid||k==='waiting'?'Job status is unknown. This printer may send only changes while Print Circuit is listening.':k==='unseen'?'Check power and Wi-Fi. You can also enter the printer’s IP address in Settings.':k==='saved'?'Start monitoring to see temperatures and print progress.':'Check the network connection. Print Circuit will keep trying.')+'</p></div>';
+  const detail='<div class="backrow">'+action('back',ico('arrow')+'All printers','link')+'<div>'+iconButton('prev','left','Previous printer')+iconButton('next','right','Next printer')+'</div></div>'+
+   '<div class="detailHead"><div><h1>'+esc(d.name)+'</h1><p>Bambu Lab '+esc(nameOf(d))+' · '+(sample?'Sample data':valid?'Last reading · '+ageText(d.age):esc(getHint(d)))+'</p>'+
+   (actual?.owner&&!sample?action('location',ico('pin',15)+esc(d.location||'Add location'),'link locationBtn'):d.location?part('pin',esc(d.location)):'')+
+   '</div><div class="statuses">'+status(d)+linkStatus(d)+'</div></div>'+
+   (needs(d)?'<div class="warning">'+ico('warn',22)+'<div><b>'+esc(d.fault||info[k][0])+'</b><p>'+esc(d.faultDetail||'Check this printer in Bambu Handy or Bambu Studio.')+'</p></div></div>':'')+
+   (partial(d)?'<div class="partialNote">'+ico('wifi')+'Job status unknown. Only changes received since connecting are shown.</div>':'')+
+   '<div class="detailGrid '+(info[k]?.[1]||'muted')+'"><section class="panel scene"><div class="photo">'+printImage(d)+'</div><div class="heats">'+heat(d,'nozzle','Nozzle'+(d.tool?' · '+esc(d.tool):''))+heat(d,'bed','Bed')+heat(d,'chamber','Chamber')+'</div></section>'+
+   '<section class="panel jobPanel">'+edge(d)+'<h3>Print status</h3>'+jobPanel+
+   (valid&&inUse?'<div class="activeFil"><span>Active filament</span><b><i style="--fil:'+slotColor(inUse)+'"></i>'+esc((d.units||[]).find(u=>u.slots.includes(inUse)).name)+' · Slot '+inUse.number+' · '+esc(inUse.material||'Unknown')+'</b></div>':'')+'</section></div>'+
+   (valid&&d.units?.length?'<div class="allams">'+d.units.map(ams).join('')+'</div>':'');
+  const focused=$('detail').contains(document.activeElement)?document.activeElement?.dataset.do:null;
+  const pane=$('detail');
+  if(pane.source!==detail){
+    const template=document.createElement('template');
+    template.innerHTML=detail;
+    const resume=pane.dataset.printer===d.id?motion?.retain(pane,template.content):null;
+    pane.replaceChildren(template.content);resume?.();
+    pane.source=detail;
+  }
+  motion?.reading(pane,d.id,k,d.percent);
+  if(focused)$('detail').querySelector('[data-do="'+focused+'"]')?.focus({preventScroll:true});
+}
+function render(){
+  const data=dataset();
+  if(!data)return;
+  const all=visible(), live=all.filter(d=>['live','waiting','stale'].includes(d.connection)).length;
+  const pick=all.find(d=>d.id===selection);
+  const owner=actual?.owner;
+  const online=sample?'Sample data':lost?'Reconnecting':!data.enabled?'Monitoring off':live+' / '+all.length+' connected';
+  finishBoard(all);
+  ticker();
+  update($('signal'),'<span class="signal '+(sample||lost?'amber':live?'green':'muted')+'"><i></i>'+online+'</span>');
+  const canExpand=document.fullscreenEnabled;
+  update($('tools'),(sample&&owner?action('real','Exit preview','primary'):!sample&&owner&&!data.enabled?action('start','Start monitoring','primary'):'')+
+    (!pick?iconButton('display','moon','TV and OLED settings'):'')+
+    (owner&&!sample?iconButton('desktop','bell',alerts.enabled()?'Desktop alerts on':'Desktop alerts','aria-pressed="'+alerts.enabled()+'"'):'')+
+    (owner&&!sample&&data.enabled?iconButton('share','screen','Open on another screen'):'')+
+    (canExpand?iconButton('full',document.fullscreenElement?'shrink':'expand',document.fullscreenElement?'Exit full screen':'Full screen'):'')+
+    (owner&&!sample?iconButton('settings','gear','Settings'):sample&&!owner?iconButton('about','gear','About this preview'):''));
+  const msg=lost&&!sample?'Lost connection to Print Circuit. Make sure the server is open on your PC.':data.warning;
+  update($('notice'),msg?'<div class="warning">'+ico('warn')+esc(msg)+'</div>':'');
+  $('pair').hidden=true;
+  $('overview').hidden=!!pick;
+  $('detail').hidden=!pick;
+  document.body.classList.toggle('wallmode',layout==='wall'&&!pick);
+  oled?.observe(all,layout==='wall'&&!pick&&!arranging,!!data.enabled&&(!lost||sample));
+  if(pick)renderDetail(pick);else {
+    $('detail').removeAttribute('data-printer');
+    renderOverview();
+  }
+  document.title=(pick?pick.name+' · ':'')+'Print Circuit';
+}
+function select(id,push=true){
+  if(arranging)finishArrange();
+  if(!selection&&id){restoreScroll=scrollY;lastFocus=id;}
+  selection=id;
+  if(push){
+    const url=id?'#printer-'+id:location.pathname+location.search;
+    if(id&&!location.hash)history.pushState({detail:true},'',url);
+    else history.replaceState({detail:!!id},'',url);
+  }
+  render();scrollTo(0,id?0:restoreScroll);
+  if(!id&&lastFocus)document.querySelector('[data-id="'+lastFocus+'"]')?.focus({preventScroll:true});
+  if(id)$('detail').querySelector('button')?.focus({preventScroll:true});
+}
+function previousNext(step){
+  const list=sorted().some(d=>d.id===selection)?sorted():visible();
+  const at=list.findIndex(d=>d.id===selection);
+  if(list.length)select(list[(at+step+list.length)%list.length].id);
+}
+function reset(){filter='all';$('search').value='';render();}
+function back(){if(history.state?.detail&&history.length>1)history.back();else select(null);}
+history.scrollRestoration='manual';
+function hash(){return location.hash.match(/^#printer-([a-z0-9]+)$/)?.[1]||null;}
+addEventListener('popstate',()=>select(hash(),false));
+function message(text){
+  $('toast').textContent=text;$('toast').hidden=false;clearTimeout(message.t);
+  message.t=setTimeout(()=>$('toast').hidden=true,4300);
+}
+function modal(title,body){
+  $('modal').innerHTML='<div class="dialogHead"><h2 id="modalTitle">'+title+'</h2>'+iconButton('close','close','Close')+'</div>'+body+'<p role="alert" id="dialogError"></p>';
+  if(!$('modal').open)$('modal').showModal();
+}
+function settings(){
+  const list=actual.devices.map(d=>'<div class="deviceEdit" data-row="'+d.id+'"><label class="check"><input aria-label="Monitor '+esc(d.original)+'" type="checkbox" '+(d.hidden?'':'checked')+'><span>'+esc(d.model)+'</span></label>'+
+    '<input type="text" maxlength="48" placeholder="'+esc(d.original)+'" aria-label="Display name for '+esc(d.original)+'" value="'+esc(d.alias)+'">'+
+    '<input type="text" maxlength="48" placeholder="Location" aria-label="Location for '+esc(d.original)+'" value="'+esc(d.location)+'">'+
+    '<input maxlength="15" inputmode="decimal" aria-label="IP address for '+esc(d.original)+'" value="'+esc(d.manual)+'" placeholder="Auto"></div>').join('');
+  modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer to hide it and stop monitoring it. Enter an IP only if automatic discovery misses it.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
+}
+function editLocation(){
+  const d=actual.devices.find(t=>t.id===selection);
+  if(!d||!actual.owner||sample)return;
+  modal('Printer location','<form id="locationForm"><div class="dialogBody"><label for="placeEdit">'+esc(d.name)+'</label><input id="placeEdit" placeholder="e.g. West bench, shelf 2" maxlength="48" value="'+esc(d.location)+'"><p>Shown on this board and paired screens. Search by location to see just that area.</p></div><div class="dialogFoot">'+action('close','Cancel','link')+'<button class="btn primary" type="submit">Save location</button></div></form>');
+  $('placeEdit').focus();
+}
+async function saveDevices(devices){
+  await api('settings',{devices});
+  save('printers',JSON.stringify(devices));
+  $('modal').close();await poll();
+  if(selection&&!visible().some(d=>d.id===selection))select(null);
+  message('Printer preferences saved on this browser.');
+}
+function arrange(){
+  $('order').value='default';save('order','default');
+  arranging=true;document.body.classList.add('arranging');
+  reset();
+  customOrder.begin($('fleet'),(id,slot)=>{
+    render();
+    message((visible().find(d=>d.id===id)?.name||'Printer')+' moved to position '+slot);
+  });
+}
+function finishArrange(){
+  customOrder.end();
+  arranging=false;document.body.classList.remove('arranging');
+  render();
+}
+function positionPicker(id){
+  const rows=customOrder.sort(visible()),printer=rows.find(d=>d.id===id);
+  if(!printer)return;
+  modal('Move '+esc(printer.name),'<div class="dialogBody"><p>Choose the new position. Other printers shift to make room.</p><div class="positions">'+rows.map((d,i)=>'<button data-move="'+id+'" data-slot="'+(i+1)+'" '+(d.id===id?'disabled':'')+'><b>'+String(i+1).padStart(2,'0')+'</b><span>'+esc(d.name)+'</span></button>').join('')+'</div></div>');
+}
+function desktopSettings(){
+  const enabled=alerts.enabled(),blocked=window.Notification?.permission==='denied';
+  const note=!alerts.supported()?'Desktop alerts are unavailable in this browser.':blocked?'Notifications are blocked. Allow them for this site in your browser’s permissions.':'Only new pauses, failed jobs and print-blocking errors. No sounds or completion reminders. Related alerts are grouped and repeats are limited.';
+  modal('Desktop alerts','<div class="dialogBody"><h3>'+(enabled?'On':'Off')+' in this browser</h3><p>'+note+'</p><p>Keep a dashboard tab open. It can be minimized.</p></div><div class="dialogFoot">'+action('close','Close','link')+(alerts.supported()&&!blocked?action('toggleDesktop',enabled?'Turn off':'Enable alerts','primary'):'')+'</div>');
+}
+function displaySettings(){
+  const delays=[5,10,15,30,60,0].map(n=>'<option value="'+n+'" '+(oled.delay()===n?'selected':'')+'>'+(n?n+' minutes':'Off')+'</option>').join('');
+  modal('TV and OLED settings','<div class="dialogBody"><label class="check"><input id="guard" type="checkbox" '+(oled.enabled()?'checked':'')+'>OLED protection in wall view</label><p>Shift the board a pixel each minute and dim it after five quiet minutes. Keep your TV’s own screen protection on.</p>'+
+    '<label class="network">Screensaver after<select id="delay">'+delays+'</select></label><p>A small moving status readout replaces the board. Move the pointer, tap, or press a key to return. New problems wake the board.</p></div><div class="dialogFoot">'+action('saverTest','Preview screensaver','link')+action('setDisplay',layout==='wall'?'Save':'Use wall view','primary')+'</div>');
+  const sync=()=>{$('delay').disabled=!$('guard').checked};
+  $('guard').onchange=sync;sync();
+}
+function moveSaver(){
+  const n=$('floating');
+  const step=Math.floor(Date.now()/20000);
+  n.style.left=(5+(step*37)%91)+'%';
+  n.style.top=(5+(step*53)%91)+'%';
+  n.style.transform='translate(-'+(5+(step*37)%91)+'%,-'+(5+(step*53)%91)+'%)';
+}
+moveSaver();setInterval(moveSaver,20000);
+function wakePreview(){document.body.classList.remove('previewSaver');}
+for(const ev of ['pointermove','pointerdown','keydown','wheel'])window.addEventListener(ev,event=>{
+  if(!document.body.matches('.previewSaver,.oledSaver'))return;
+  if(ev==='keydown'){event.preventDefault();event.stopPropagation();}
+  wakePreview();
+},{capture:true,passive:ev!=='keydown'});
+function sharing(){
+  const sh=actual.sharing;
+  const addr=actual.addresses||[];
+  modal('Open on another screen','<div class="dialogBody"><p>Use a trusted private Wi-Fi network. A paired screen can see printer names, locations, job names and status. This local HTTP link is unencrypted. It cannot change settings or control printers.</p>'+
+   (sh?'<div class="pairbox"><p>1. Open this address on the other screen.</p><b>'+esc(sh.url)+'</b><p>2. Enter this single-use code within two minutes.</p><strong id="pairPin">'+esc(sh.pin||'Expired')+'</strong><p id="paired">'+sh.paired+' paired</p></div>':'')+
+   (addr.length?'<label class="network">PC address<select id="address">'+addr.map(a=>'<option '+(sh?.url.includes('//'+a+':')?'selected':'')+'>'+esc(a)+'</option>').join('')+'</select></label>':'<p>No local Wi-Fi or Ethernet address found.</p>')+
+   '<p>Sharing keeps the server running even if you close this tab. Choose Stop sharing to disconnect all screens. If no screen pairs within two minutes, sharing stops automatically.</p></div><div class="dialogFoot">'+(sh?action('unshare','Stop sharing','link'):'')+(addr.length?action('shareStart',sh?'New code':'Start sharing','primary'):'')+'</div>');
+}
+async function api(path,data){
+  const r=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{'X-Printroom':'1',...(data?{'Content-Type':'application/json'}:{}),...(pairKey?{'X-Screen':pairKey}:{})},body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(5000)});
+  if(r.status===401)throw Error('pair');
+  if(!r.ok)throw Error(path==='pair'?'Code expired or incorrect. Get a new code on the PC.':'Check the IP address and try again.');
+  return r.json();
+}
+// Remote screens must not keep showing private details after a disconnect,
+// including the title, alert dialogs, ticker and screensaver.
+function clearSharedView(){
+  actual=null;
+  if(arranging)finishArrange();
+  document.title='Print Circuit';
+  $('modal').close();
+  $('modal').replaceChildren();
+  $('toast').hidden=true;
+  $('toast').textContent='';
+  $('search').value='';
+  oled?.observe([],false,false);
+  $('topRail').hidden=$('bottomRail').hidden=true;
+  document.body.classList.remove('hasRails','previewSaver','wallmode');
+  for(const id of ['signal','tools','detail','notice','fleet','finish','floating','topRail','bottomRail'])update($(id),'');
+  $('overview').hidden=$('detail').hidden=true;
+}
+function pairing(){
+  if(pairKey){
+    pairKey='';
+    try{sessionStorage.removeItem('printroom-screen')}catch{}
+  }
+  clearSharedView();
+  $('pair').hidden=false;
+  update($('pair'),'<form id="pairForm" class="panel"><h2>Pair this screen</h2><p>Enter the six-digit code shown in Print Circuit on your PC.</p><input id="code" aria-label="Pairing code" placeholder="000000" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code" required><button class="btn primary">Connect</button><p role="alert" id="pairMsg"></p></form>');
+}
+let seq=0,windowConnection;
+function syncWindow(result){
+  const track=result.owner && result.browserMode && window.EventSource;
+  if(windowConnection && (!track || result.instance!==actual?.instance ||
+     windowConnection.readyState===EventSource.CLOSED)){
+    windowConnection.close();
+    windowConnection=null;
+  }
+  if(track && !windowConnection)windowConnection=new EventSource('/api/window');
+}
+async function initialize(result){
+  // Unreadable preferences may contain hidden printers. Leave discovery
+  // off until the owner has checked the settings.
+  try{
+    const prefs=JSON.parse(localStorage.getItem('pr-printers')??'[]');
+    const current=new Set(result.devices.map(d=>d.id));
+    const devices=prefs.filter(p=>current.has(p.id));
+    await api('initialize',{instance:result.instance,devices});
+  }catch{
+    result.warning ||= 'Could not restore saved printers. Check Settings before starting monitoring.';
+    return result;
+  }
+  return api('state');
+}
+async function poll(){
+  if(location.protocol==='file:')return;
+  const ticket=++seq;
+  try{
+    let result=await api('state');
+    if(ticket!==seq)return;
+    if(result.owner&&result.needsPreferences)result=await initialize(result);
+    if(ticket!==seq)return;
+    syncWindow(result);
+    actual=result;lost=false;
+    if(result.owner)alerts.observe(result.devices);
+    render();
+    if($('modal').open&&$('pairPin')){
+      if(result.sharing){
+        $('pairPin').textContent=result.sharing.pin||'Used or expired';$('paired').textContent=result.sharing.paired+' paired';
+      }else{
+        sharing();
+        $('dialogError').textContent='Sharing stopped. Start sharing to get a new code.';
+      }
+    }
+  }catch(e){
+    if(ticket!==seq)return;
+    if(e.message==='pair'){pairing();return;}
+    lost=true;
+    if(actual?.owner===false || pairKey){
+      clearSharedView();
+      update($('notice'),'<div class="warning">Screen disconnected. Reconnecting automatically. If sharing stopped, open the new address shown on the PC.</div>');
+    }else if(actual)render();else update($('notice'),'<div class="warning">Waiting for Print Circuit. Open Start Print Circuit on the PC.</div>');
+  }
+}
+
+async function doAction(a) {
+  switch(a) {
+    case 'display':displaySettings();break;
+    case 'setDisplay':
+      oled.setDelay(Number($('delay').value));oled.setEnabled($('guard').checked);$('modal').close();
+      await doAction('wall');break;
+    case 'saverTest':$('modal').close();moveSaver();document.body.classList.add('previewSaver');clearTimeout(wakePreview.timer);wakePreview.timer=setTimeout(wakePreview,12000);break;
+    case 'ticker':pausedTicker=!pausedTicker;save('ticker',pausedTicker?'paused':'running');ticker();break;
+    case 'issues':showIssues();break;
+    case 'desktop':desktopSettings();break;
+    case 'toggleDesktop':{
+      const on=!alerts.enabled();
+      const enabled=await alerts.setEnabled(on);
+      if(on&&!enabled){desktopSettings();$('dialogError').textContent='Desktop alerts are still off. Check browser permissions.';return;}
+      $('modal').close();render();message(enabled?'Desktop alerts on':'Desktop alerts off');break;
+    }
+    case 'arrange':arrange();break;
+    case 'doneArrange':finishArrange();break;
+    case 'restoreOrder':customOrder.reset();render();break;
+    case 'location':editLocation();break;
+    case 'grid':case 'list':case 'wall':layout=a;save('layout',a);scrollTo(0,0);render();break;
+    case 'back':back();break;
+    case 'next':previousNext(1);break;
+    case 'prev':previousNext(-1);break;
+    case 'reset':reset();break;
+    case 'full':if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();break;
+    case 'settings':settings();break;
+    case 'close':$('modal').close();break;
+    case 'preview':case 'real':$('modal').close();sample=a==='preview';reset();select(null);break;
+    case 'about':modal('Sample preview','<div class="dialogBody"><p>These example printers, jobs and readings are fictional. For your own printers, open <b>Start Print Circuit.cmd</b> in the extracted folder on your PC.</p></div>');break;
+    case 'share':sharing();break;
+    case 'shareStart':actual.sharing=await api('share',{address:$('address').value});sharing();break;
+    case 'unshare':await api('unshare',{});$('modal').close();await poll();break;
+    case 'save':{
+      const devices=[...document.querySelectorAll('[data-row]')].map(el=>{
+        const [check,name,place,ip]=el.querySelectorAll('input');
+        return {id:el.dataset.row,alias:name.value.trim(),location:place.value.trim(),manual:ip.value.trim(),hidden:!check.checked};
+      });
+      await saveDevices(devices);break;
+    }
+    case 'start':case 'stop':await api(a,{});$('modal').close();reset();await poll();break;
+  }
+}
+function error(e){
+  const msg=e.message||'Unable to connect. Try again.';
+  if($('modal').open)$('dialogError').textContent=msg;else message(msg);
+}
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('button');if(!b)return;
+  if(b.id==='home'){if(selection)back();else reset();return;}
+  if(b.dataset.open){$('modal').close();select(b.dataset.open);return;}
+  if(b.dataset.move){customOrder.move(b.dataset.move,Number(b.dataset.slot));$('modal').close();render();return;}
+  if(b.dataset.id)arranging?positionPicker(b.dataset.id):select(b.dataset.id);
+  else if(b.dataset.filter){filter=b.dataset.filter;render();}
+  else if(b.dataset.do)doAction(b.dataset.do).catch(error);
+});
+document.addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  if(ev.target.id==='locationForm'){
+    const location=$('placeEdit').value.trim();
+    const devices=actual.devices.map(d=>({id:d.id,alias:d.alias,manual:d.manual,hidden:d.hidden,location:d.id===selection?location:d.location||''}));
+    saveDevices(devices).catch(error);return;
+  }
+  if(ev.target.id==='edits'){doAction('save').catch(error);return;}
+  if(ev.target.id!=='pairForm')return;
+  try{
+    const r=await api('pair',{pin:$('code').value});
+    pairKey=r.key;try{sessionStorage.setItem('printroom-screen',r.key)}catch{}
+    $('code').value='';await poll();
+  }catch(e){$('pairMsg').textContent=e.message;}
+});
+document.addEventListener('keydown',ev=>{
+  if($('modal').open||ev.target.matches('input,select'))return;
+  if(arranging){if(ev.key==='Escape')finishArrange();return;}
+  if(selection&&ev.key==='Escape')back();
+  if(selection&&ev.key==='ArrowLeft')previousNext(-1);
+  if(selection&&ev.key==='ArrowRight')previousNext(1);
+  if(!selection&&ev.key==='/'){ev.preventDefault();$('search').focus();}
+});
+$('search').insertAdjacentHTML('beforebegin',ico('find'));
+$('arrange').insertAdjacentHTML('afterbegin',ico('move',16));
+$('search').addEventListener('input',render);
+$('order').insertAdjacentHTML('beforebegin',ico('sort'));
+$('order').insertAdjacentHTML('afterend',ico('down',14));
+$('order').value=get('order')||'default';
+$('order').addEventListener('change',()=>{save('order',$('order').value);render();});
+document.addEventListener('fullscreenchange',render);
+addEventListener('resize',fitWall);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)poll();
+  else if(actual?.owner===false){seq++;clearSharedView();}
+});
+addEventListener('pagehide',()=>{
+  seq++;
+  windowConnection?.close();
+  windowConnection=null;
+  if(actual?.owner===false)clearSharedView();
+});
+addEventListener('pageshow',e=>{if(e.persisted)poll();});
+addEventListener('storage',ev=>{if(ev.key?.startsWith('pr-room-order')&&!arranging)render();});
+selection=hash();
+if(sample)render();else {
+  poll();
+  const loop=async()=>{if(!document.hidden||alerts.enabled())await poll();setTimeout(loop,3000)};
+  setTimeout(loop,3000);
+}

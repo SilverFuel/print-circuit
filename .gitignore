@@ -1,0 +1,34 @@
+# Local printer inventory, settings and credentials
+retired.json*
+BambuStudio.conf*
+BambuNetworkEngine.conf*
+.env
+.env.*
+*.local.json
+*.pem
+*.key
+*.pfx
+
+# Locally generated launcher and Bambu Studio artwork
+*.exe
+*.pdb
+*.exe.config
+/public/images/
+
+# Local build, test and debug files
+node_modules/
+__pycache__/
+*.pyc
+*.log
+*.tmp
+*.bak
+*.dmp
+*.local
+/work/
+/coverage/
+/test-results/
+/playwright-report/
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini

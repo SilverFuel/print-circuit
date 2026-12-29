@@ -1,0 +1,26 @@
+/* The small meter in the printing badge and the job bar use the same reading. */
+.status.go { position:relative; overflow:hidden }
+.miniTrack { position:absolute; left:0; right:0; bottom:0; height:3px; background:#51847454 }
+.status .miniTrack i { display:block; height:100%; background:var(--mint); border-radius:0; position:relative; overflow:hidden }
+.miniTrack i::after { content:""; position:absolute; inset:0; background:linear-gradient(110deg,transparent 25%,#ffffff77 50%,transparent 75%); animation:progressPass 6s ease-in-out infinite }
+.status.paused { animation:caution 3.8s ease-in-out infinite }
+@keyframes caution {
+  0%,100% { background-color:#fbc44721; color:#ffda7b }
+  50% { background-color:#ffcf58; color:#241a03 }
+}
+.jobPanel { position:relative }
+.issueEdge { position:absolute; inset:0; pointer-events:none; z-index:1; overflow:visible; border-radius:inherit }
+.issueEdge rect { fill:none; stroke:#ff5967; stroke-width:4; stroke-linecap:round; stroke-dasharray:21 79; animation:trace 6.5s linear infinite }
+.jobPanel:has(.issueEdge) { border-color:#85404a; overflow:hidden }
+.jobPanel .issueEdge rect { rx:17px }
+@keyframes trace { to { stroke-dashoffset:-100 } }
+.card:has(.check),.detailGrid:has(.done) { --tone:#cdd6df }
+.card:has(.check) .track i, #detail[data-state=finished] .track i {
+  background:repeating-conic-gradient(#e7ebef 0 25%,#454b56 0 50%) 0 0 / 8px 8px;
+}
+:is(.oledSaver,.previewSaver) :is(.runner,.status,.issueEdge rect),
+:is(.oledSaver,.previewSaver) :is(.flag,.track i,.miniTrack i)::after { animation-play-state:paused }
+@media(prefers-reduced-motion:reduce) {
+  .issueEdge rect { stroke-dasharray:none; stroke-width:2 }
+  .status.paused { background-color:#ffcf58; color:#241a03 }
+}
