@@ -57,6 +57,21 @@ def launch(api, name, executable):
     )
 
 
+def check_deals(container):
+    deals = container.locator('.storeDeals')
+    expect(deals).to_be_visible()
+    expect(deals.locator('.makerShop')).to_contain_text('From the maker of Print Circuit')
+    links = deals.locator('a')
+    expect(links).to_have_text(['PLA deals ↗', 'PETG deals ↗', 'Filament price index ↗', 'Chamferworks shop ↗'])
+    assert links.evaluate_all('links => links.map(a=>a.href)') == [
+        'https://spoolhound.com/best-pla-deals', 'https://spoolhound.com/best-petg-deals',
+        'https://spoolhound.com/filament-price-index', 'https://chamferworks.com/shop/',
+    ]
+    assert links.evaluate_all("""links=>links.every(a=>a.target==='_blank' &&
+        a.relList.contains('noopener') && a.relList.contains('noreferrer') &&
+        !a.relList.contains('sponsored') && a.referrerPolicy==='no-referrer')""")
+
+
 def dashboard(page):
     cards = page.locator('#fleet .card')
     expect(cards).to_have_count(11)
@@ -64,6 +79,7 @@ def dashboard(page):
     expect(page.locator('#leaders .rankStat')).to_have_count(10)
     expect(page.locator('#layout [data-do=auto]')).to_have_attribute('aria-pressed', 'true')
     page.locator('#tools [data-do=about]').click()
+    check_deals(page.locator('#modal'))
     expect(page.locator('#modal .makerCredit a')).to_have_attribute('href', 'https://chamferworks.com/')
     expect(page.locator('#modal .usageTerms')).to_contain_text('paid license before use')
     expect(page.locator('#modal .usageTerms a[href$="LICENSE.md"]')).to_have_count(1)
@@ -119,6 +135,7 @@ def navigation(page):
     expect(page.locator('#detail .nozzlePanel .heatScale')).to_be_visible()
     expect(page.locator('#projectSupport a[rel~=sponsored]')).to_have_count(1)
     expect(page.locator('#detail .tray')).to_have_count(9)
+    check_deals(page.locator('#detail'))
     page.locator('#detail [data-do=next]').click()
     expect(title).to_have_text('Orion')
     expect(page.locator('#detail .tray')).to_have_count(4)
@@ -170,6 +187,7 @@ def workshop(page):
         expect(dialog.locator('a[rel~=sponsored]')).to_have_count(1)
         if tab == 'rolls':
             store = dialog.locator('.sp-store')
+            check_deals(store)
             referral = store.locator('a[rel~=sponsored]')
             expect(referral).to_have_attribute('href', re.compile(r'^https://us\.store\.bambulab\.com/referral/3dprinter\?ref=[A-Z0-9]+&skr=yes$'))
             expect(store).to_contain_text('may earn a Bambu gift card')
@@ -180,6 +198,7 @@ def workshop(page):
               a.target==='_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer') &&
               (a.relList.contains('sponsored') || !a.search))""")
             store.locator('select').select_option('ca')
+            check_deals(store)
             expect(referral).to_have_count(0)
             expect(page.locator('#projectSupport a')).to_have_count(0)
             expect(store.locator('a[href^="https://ca.store.bambulab.com/"]')).to_have_count(3)

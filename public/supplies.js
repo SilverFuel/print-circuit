@@ -6,13 +6,15 @@
   const text = v => typeof v === 'string' ? v.trim().slice(0, 60) : '';
   const color = v => /^#?[\da-f]{6}$/i.test(text(v)) ? '#' + text(v).slice(-6) : '#8995a8';
   const material = v => text(v).toUpperCase();
+  const currencies=['USD','CAD','EUR','GBP','AUD','NZD','JPY','INR'];
   const slotKey = (id, unit, slot) => JSON.stringify([id, unit, slot.number]);
   const tag = s => typeof s.tag==='string' && s.tag.length<=256 ? s.tag.trim() : '';
   const blank = () => ({brand:'',material:'PLA',color:'#55c9ed',capacity:1000,grams:1000,tare:0,
     price:0,location:'',low:100,used:0,slot:'',tag:''});
   const sampleRolls = [
-    {...blank(),id:'example-sky',brand:'Skyline',price:20,grams:630,location:'North bench',slot:slotKey('example0',0,{number:1})},
-    {...blank(),id:'example-red',brand:'Cardinal',material:'PETG',price:24,color:'#e95357',grams:84,location:'Shelf B'}
+    {...blank(),id:'example-sky',brand:'Skyline',price:20,paidIn:'USD',grams:630,location:'North bench',slot:slotKey('example0',0,{number:1})},
+    {...blank(),id:'example-red',brand:'Cardinal',material:'PETG',price:24,paidIn:'USD',color:'#e95357',grams:84,location:'Shelf B'},
+    {...blank(),id:'example-original',brand:'Skyline',price:24,paidIn:'USD',grams:170,location:'Shelf A'}
   ];
   const inventory = ctx => ctx.read('rolls',ctx.sample ? sampleRolls : []);
   const label = r => [r.brand,r.material,r.location].filter(Boolean).join(' · ');
@@ -72,6 +74,51 @@
     return {rolls:next,added:next.length-rolls.length,skipped:list.length-next.length+rolls.length};
   }
 
+  // Manually added rolls are newest first. Recompute from those records so
+  // editing a price, weighing a roll or reloading cannot award savings twice.
+  function savings(rolls) {
+    const groups=new Map(), totals=new Map();
+    for(const r of [...rolls].reverse()){
+      if(!currencies.includes(r.paidIn)||!text(r.brand)||!text(r.material)||
+          !number(r.price)||!number(r.capacity)||!/^#[\da-f]{6}$/i.test(r.color))continue;
+      const key=JSON.stringify([r.paidIn,material(r.brand),material(r.material),r.color.toLowerCase()]);
+      const rate=r.price*1000/r.capacity, previous=groups.get(key);
+      if(!previous){
+        groups.set(key,{base:rate,best:rate,last:rate});
+        continue;
+      }
+      const unit=r.paidIn==='JPY'?1:100;
+      const delta=Math.round((previous.base*r.capacity/1000-r.price)*unit);
+      const best=Math.round(previous.best*unit)>Math.round(rate*unit);
+      if(!totals.has(r.paidIn))totals.set(r.paidIn,{currency:r.paidIn,unit,net:0,items:[]});
+      const total=totals.get(r.paidIn);
+      total.net+=delta;
+      total.items.push({roll:r,rate,base:previous.base,last:previous.last,delta,best});
+      previous.best=Math.min(previous.best,rate);
+      previous.last=rate;
+    }
+    return [...totals.values()];
+  }
+
+  function savingsPanel(rolls,esc,added) {
+    return savings(rolls).map(({currency,unit,net,items})=>{
+      const money=new Intl.NumberFormat(undefined,{style:'currency',currency}).format;
+      const latest=items.at(-1);
+      const title=net>0?'saved':net<0?'more spent':'difference';
+      const fresh=latest.best&&latest.roll.id===added;
+      const name=r=>esc(text(r.brand)+' '+material(r.material));
+      return `<details class="sp-savings${fresh?' sp-record':''}">
+        <summary><span><strong>${money(Math.abs(net)/unit)} ${title}</strong> <small>${currency} · vs. first matching prices</small></span>
+        <span>${latest.best?'<b>Personal best</b>':''}${name(latest.roll)} · ${money(latest.rate)}/kg
+        <small>Last time ${money(latest.last)}/kg</small></span></summary>
+        <p>Compared with the first price per kilo you logged for each brand, material and color. Higher prices count against savings. Only priced rolls on file in ${currency} count.</p>
+        ${items.reverse().map(({roll,base,delta})=>`<div><span>${name(roll)} · ${roll.capacity} g · ${money(roll.price)} paid
+          <small>First rate ${money(base)}/kg</small></span>
+          <span>${delta===0?'Even':money(Math.abs(delta)/unit)+(delta>0?' less':' more')}</span></div>`).join('')}
+      </details>`;
+    }).join('');
+  }
+
   function quote(v) {
     const filament = v.grams*v.kg/1000;
     const power = v.hours*v.watts*v.energy/1000;
@@ -122,13 +169,14 @@
       };
     }
 
-    function rolls() {
+    function rolls(added) {
       const all=inventory(ctx), places=targets(ctx);
       const low=all.filter(r=>r.grams<=r.low).length;
       const weight=round(all.reduce((sum,r)=>sum+r.grams,0)/1000);
       view(`<div class="sp-top"><h3>${all.length} roll${all.length===1?'':'s'} · ${weight} kg</h3>
         ${buttons(button('import','Import Spoolman'),button('add','+ Add roll','primary'))}</div>
         <input type="file" accept=".json,application/json" hidden>
+        ${savingsPanel(all,esc,added)}
         <section class="sp-store" aria-label="Filament and Bambu store"></section>
         <div class="sp-find"><input type="search" placeholder="Find brand, material or location" aria-label="Find rolls">
           <label><input type="checkbox"> Low stock (${low})</label></div>
@@ -179,7 +227,8 @@
       const list=inventory(ctx);
       if (!isNew && !list.some(x=>x.id===r.id)) throw Error('Roll no longer exists. Reopen this tab.');
       save('rolls',isNew?[r,...list]:list.map(x=>x.id===r.id?r:x));
-      rolls();
+      rolls(isNew?r.id:undefined);
+      if(isNew)page.querySelector('.sp-record')?.scrollIntoView({block:'nearest'});
     }
 
     function edit(r,isNew) {
@@ -194,24 +243,26 @@
         ${num('capacity','Full filament (g)',r.capacity,0.01)}
         ${num('grams','Remaining (g)',r.grams)}
         ${num('tare','Empty spool (g)',r.tare)}
-        ${num('price','Full roll price',r.price)}
+        ${num('price','Price paid for full roll',r.price)}
+        <label>Currency<select name="paidIn">${(isNew?'':option('','Unknown'))+currencies.map(c=>option(c,c)).join('')}</select></label>
         ${num('low','Low stock at (g)',r.low)}
         <label class="sp-wide">AMS assignment<select name="slot">${option('-1','Unassigned')}
         ${missing?option('keep','Keep saved assignment') : ''}
         ${places.map((t,i)=>option(i,esc(t.name))).join('')}</select></label>
-        </div><label class="sp-check"><input type="checkbox" name="follow"> Follow this reusable RFID tag across matching material slots</label>
+        </div><p>Enter what you paid to compare repeat buys of this brand, material and color. Leave the price at zero to skip it.</p>
+        <label class="sp-check"><input type="checkbox" name="follow"> Follow this reusable RFID tag across matching material slots</label>
         <p>Use the same material name reported by the AMS. Tag tracking requires a reported tag. Assignments only affect this board.</p>
         ${buttons(button('back','Cancel'),isNew?'':button('remove','Remove roll','sp-remove'),submit('Save roll'))}</form>`,
       a=>{
         if (a==='back') return rolls();
-        view(`<h3>Remove ${esc(label(r))}?</h3><p>This removes its stock and slot assignment.</p>
+        view(`<h3>Remove ${esc(label(r))}?</h3><p>This removes its stock, slot assignment and price from your comparisons.</p>
           ${buttons(button('back','Cancel'),button('delete','Remove roll','sp-remove'))}`,
           a=>{
             if (a==='delete') save('rolls',inventory(ctx).filter(x=>x.id!==r.id));
             rolls();
           });
       },v=>{
-        const next={...r,brand:text(v.brand),material:text(v.material),color:color(v.color),location:text(v.location)};
+        const next={...r,brand:text(v.brand),material:text(v.material),color:color(v.color),location:text(v.location),paidIn:v.paidIn};
         for (const k of ['grams','low','capacity','price','tare']) next[k]=round(+v[k]);
         if (!next.material || next.grams>next.capacity) throw Error('Enter a material and check the remaining weight.');
         if (v.slot==='keep') {
@@ -220,6 +271,8 @@
         } else storeRoll(assign(inventory(ctx),next,places[v.slot],!!v.follow),isNew);
       });
       const f=page.querySelector('form').elements;
+      const recent=inventory(ctx).find(roll=>currencies.includes(roll.paidIn));
+      f.paidIn.value=isNew?recent?.paidIn||ctx.read('costPresets',[])[0]?.currency||'USD':r.paidIn||'';
       f.slot.value=missing?'keep':String(index);
       function sync(){
         const s=places[f.slot.value]?.slot;
@@ -264,7 +317,7 @@
         ${num('minutes','Labor minutes',0)}${num('labor','Labor per hour',0)}
         ${num('failure','Failure markup (%)',0)}${num('pack','Packaging',0)}
         ${num('profit','Profit markup (%)',0)}
-        <label>Currency<select name="currency">${['USD','CAD','EUR','GBP','AUD','NZD','JPY','INR'].map(c=>option(c,c)).join('')}</select></label></div>
+        <label>Currency<select name="currency">${currencies.map(c=>option(c,c)).join('')}</select></label></div>
         <output aria-live="polite"></output>
         <p>Failure markup applies before packaging. Profit markup applies to the full cost. Currency changes labels only. Estimates leave stock unchanged.</p>
         <div class="sp-actions">${field('title','Rate preset name','',nameAttrs+' required')}
@@ -292,6 +345,11 @@
       function update() {
         remove.hidden=f.preset.value==='';
         const values=inputValues(form);
+        const paidIn=all[f.roll.value]?.paidIn;
+        if(paidIn&&paidIn!==f.currency.value){
+          output.textContent='This roll was priced in '+paidIn+'. Use matching rates or enter a converted price per kg.';
+          return;
+        }
         if (Array.from(form.querySelectorAll('input[type=number]')).some(el=>!el.validity.valid)) {
           output.textContent='Enter a valid number in each field.'; return;
         }
@@ -322,5 +380,5 @@
     if (tab==='costs') costs(); else rolls();
   }
   window.CircuitSupplies={lookup,mount};
-  if (typeof module!=='undefined') module.exports={importSpools,assign,adjust,match,quote,slotKey,lookup};
+  if (typeof module!=='undefined') module.exports={importSpools,assign,adjust,match,quote,slotKey,lookup,savings};
 })();

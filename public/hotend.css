@@ -16,8 +16,10 @@
 .wall.short.roomy .foot{display:flex;gap:6px;padding:0}
 .wall.short.roomy .foot .part{font-size:12px;gap:3px}
 .wall.short.roomy .foot .part svg{width:14px}
-.wall.short.roomy .filaments i{width:12px}
 .wall.roomy .foot{container:temperatures / inline-size}
+@container temperatures (max-width:258px){
+  .wall.roomy .foot:has(.filaments) .warm{display:none}
+}
 @container temperatures (min-width:320px){
   .wall.roomy .thermal.hot>span{display:block;color:var(--temp-ink);overflow:hidden;text-overflow:ellipsis;max-width:98px}
 }

@@ -23,11 +23,19 @@
     return '<div class="storeFoot"><span>'+disclosure+'</span><div class="storeLinks">'+
       link(referral,'Support Print Circuit',true)+link('https://us.store.bambulab.com/','Store without referral')+'</div></div>';
   }
+  function deals(){
+    return '<div class="storeDeals"><div class="storeRow"><strong>Compare prices on SpoolHound</strong>'+
+      '<div class="storeLinks">'+link('https://spoolhound.com/best-pla-deals','PLA deals')+
+      link('https://spoolhound.com/best-petg-deals','PETG deals')+
+      link('https://spoolhound.com/filament-price-index','Filament price index')+'</div></div>'+
+      '<div class="storeRow makerShop"><span>From the maker of Print Circuit</span>'+
+      '<div class="storeLinks">'+link('https://chamferworks.com/shop/','Chamferworks shop')+'</div></div></div>';
+  }
   function mount(box,ctx){
     if(!box||!ctx)return;
     const region=selected(ctx);
     box.classList.add('sp-store');
-    box.innerHTML='<div class="storeRow filamentStores"></div><div class="storeRow"><strong>Bambu Store</strong>'+
+    box.innerHTML='<div class="storeRow filamentStores"></div>'+deals()+'<div class="storeRow"><strong>Bambu Store</strong>'+
       '<select aria-label="Store region">'+Object.entries(stores).map(([id,label])=>
         '<option value="'+id+'">'+label+'</option>').join('')+'</select>'+
       '<div class="storeLinks accountLinks"></div></div><div class="storeSupport"></div>';
@@ -81,5 +89,5 @@
     parent.append(box);
     mount(box,ctx);
   }
-  window.CircuitStore=Object.freeze({mount,append,footer});
+  window.CircuitStore=Object.freeze({mount,append,footer,deals});
 })();

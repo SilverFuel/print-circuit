@@ -36,7 +36,10 @@
 .grid .track:not(.off),.jobPanel>.track:not(.off){height:10px}
 .track:not(.off) i{border-radius:0;position:relative;overflow:hidden}
 .track.flow,.track.flow i{background-color:#303940}
-.track.flow i,.status .miniTrack i{background:linear-gradient(90deg,#00a738,#19dc57 75%,#68ff88);box-shadow:inset -2px 0 #eefff1}
+.track.flow i,.status .miniTrack i{
+  background:linear-gradient(90deg,#001b080f,transparent 75%,#eaffef40) var(--print-fill,#19dc57);
+  box-shadow:inset -2px 0 #eefff1;
+}
 .track.flow::after{
   content:"";position:absolute;inset:0;pointer-events:none;
   background:repeating-linear-gradient(90deg,transparent 0 16px,#10191c75 16px 18px);
@@ -106,6 +109,25 @@
 .card.calm:is([data-state=paused],[data-state=failed])::before,
 :is(.quietMotion,#detail.calm) .scene::before,.quietMotion .card.flagged::before{animation:none;opacity:.35}
 :is(.oledSaver,.previewSaver) .card::before{animation-play-state:paused}
+
+/* A stationary dot with two faint radio waves beside “No signal”. */
+.card:is([data-state=unseen],[data-state=disconnected],[data-state=lost]) .metric strong.text::after {
+  content:"";display:inline-block;vertical-align:-.12em;width:1.14em;height:.98em;margin-left:.26em;
+  color:#c5d2df;opacity:.55;
+  background:
+    radial-gradient(circle closest-side,currentColor 15%,transparent 19%) center no-repeat,
+    radial-gradient(circle closest-side,transparent 39%,currentColor 44% 54%,transparent 59% 80%,currentColor 85% 94%,transparent 99%) center no-repeat;
+  clip-path:polygon(0 0,44% 39%,56% 39%,100% 0,100% 100%,56% 61%,44% 61%,0 100%);
+  animation:radioSearch 3.6s ease-out infinite;
+}
+@keyframes radioSearch {
+  0%,100% { background-size:100% 100%,60% 60%; opacity:.3 }
+  45% { opacity:.65 }
+  85% { background-size:100% 100%,112% 112%; opacity:.3 }
+}
+:is(.quietMotion,.stillFlags) .card .metric strong.text::after { animation:none }
+:is(.oledSaver,.previewSaver) .card .metric strong.text::after { animation-play-state:paused }
+
 /* A checkered finish line stays visible behind the moving gold label. */
 [data-state=finished] {
   --metal:linear-gradient(110deg,#c29038,#f4cf75 23%,#fff4c8 39%,#e3b859 65%,#f8db8f 87%,#c6953e);

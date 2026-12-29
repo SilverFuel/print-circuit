@@ -25,6 +25,7 @@ The preview uses made-up jobs. On your PC, the app uses printer pictures from Ba
 - **Settings** lets you rename printers, add locations and uncheck printers you don’t want monitored. **Save changes** keeps these preferences in your browser and leaves Studio unchanged.
 - **Arrange** lets you drag printers or tap one to pick a numbered position. Select **Done** to finish. **My order** restores your layout after sorting.
 - **Auto** fits the printers to your screen. On short screens, it trades photos for compact rows. Choose **Grid**, **List** or **Wall** for a different view. Tap **All printers** to fit the board again.
+- **On a tablet**, use the blue menu to filter printers. Tap the trophy for the leaderboard or the arrow beside **Next finish** for the full list. On shared screens, shop records stay on the main PC.
 - Search by name, model, location, job, material or status. Try “done,” “stuck” or “offline.” Search also handles common typos.
 - **Next finish** highlights the first printer due to finish in green. Select any name in the finish order to see the job, or use the arrow to see all estimates.
 - **Leaderboard** shows up to ten printers ranked by success rate. Select the row for the full standings, job counts and failure log. A printer gets its first score after the board sees a job run and finish or fail.
@@ -65,6 +66,12 @@ Open the printer. Each issue has its own help link. When there's no specific rep
 After doing the work, select **Log care**. You'll get one checkered flag per issue. Use **Undo** for a mistake. Logging care leaves the printer warning and leaderboard score alone. You can review care in **Service**. Want to learn more? Visit [Bambu Lab Academy](https://bambulab.com/en/support/academy).
 
 ### Shop for filament
+
+When you add a roll, enter the price you paid. **Filament** compares repeat buys of the same brand, material and color by price per kilo. Beat your lowest price and a checkered flag marks your personal best. Tap the total to see the math.
+
+Savings use the first matching price on file. Higher prices reduce the total. Each currency stays separate. Rolls with no price, brand or currency are skipped. Editing or removing a roll updates the comparison. This uses your records only. Print Circuit can't see purchases made in a store.
+
+**PLA deals** and **PETG deals** open SpoolHound in a new tab. Use the [price index](https://spoolhound.com/filament-price-index) to see typical prices. The [Chamferworks shop](https://chamferworks.com/shop/) is separate. These links don't earn Print Circuit a commission.
 
 Open **Workshop → Filament** or **Settings** and choose your store region. In the U.S., **Shop PLA** offers [Polymaker](https://shop.polymaker.com/collections/pla-filament), [ELEGOO](https://us.elegoo.com/collections/pla-filament) and [Bambu Lab](https://us.store.bambulab.com/collections/pla). These are direct store links.
 

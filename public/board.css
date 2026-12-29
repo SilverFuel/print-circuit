@@ -272,6 +272,11 @@ dialog:has(#edits){width:min(740px,100% - 24px)}
 #filters .filter[aria-pressed=true]{color:#fff;background:#293139;border-color:#46515e;box-shadow:inset 0 3px var(--tone);z-index:1}
 #filters .filter[aria-pressed=true]::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:#293139}
 #filters .filter[aria-pressed=true] span{color:white;background:#11171c}
+#filters .filter[data-filter=all]{--tone:#70b5ff}
+#filters .filter[data-filter=all][aria-pressed=true]{background:linear-gradient(#223e60,#1c304a);border-color:#416c9f}
+#filters .filter[data-filter=all][aria-pressed=true]::after{background:#1c304a}
+#filters .filter[data-filter=all] span{background:#10253f;color:#abd5ff}
+#filters .filter[data-filter=all]:focus-visible{outline-color:var(--tone)}
 #filters .filter[data-filter=printing]{--tone:#19dc57}
 #filters .filter[data-filter=attention]{--tone:#ffeb00}
 #filters .filter[data-filter=finished]{--tone:#f0c767}
@@ -279,24 +284,28 @@ dialog:has(#edits){width:min(740px,100% - 24px)}
 .toolbar .sort{align-self:center}
 @media(max-width:740px){#filters .filter{flex:1;justify-content:center;border-radius:6px 9px 0 0}}
 
-/* One numbered strip in grid view. Compact layouts keep the small dots. */
+/* Same cut corners at every density. Only number slots that can fit a label. */
 .filaments i span{display:none}
 .grid .card{grid-template-rows:46px 128px 25px 19px 76px}
 .grid .foot{height:100%;gap:3px 20px;display:grid;grid-template-columns:auto auto 1fr;grid-template-rows:29px 29px;align-content:center;padding:0 0 8px}
 .grid .foot>.part{grid-row:2}
 .grid .foot:not(:has(.filaments))>.part{grid-row:1/3}
 .grid .filaments{grid-row:1;grid-column:1/-1;width:100%;align-self:end;gap:4px;padding:0 0 3px}
-.grid .filaments i{
-  position:relative;flex:1;aspect-ratio:auto;min-width:0;height:23px;display:grid;place-items:center;
-  border-radius:0;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);
+.card .filaments i{
+  --cut:min(6px,24%);position:relative;flex:1;aspect-ratio:auto;min-width:0;height:23px;display:grid;place-items:center;
+  border-radius:0;clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut));
   box-shadow:inset 0 1px #ffffff50,inset 0 -2px #0003;
 }
-.grid .filaments i:not(.empty,.unset){background:linear-gradient(170deg,#ffffff21,transparent 45%,#0002),var(--fil)}
-.grid .filaments i span{display:block;color:var(--ink-slot);font:700 12px var(--speed);line-height:1}
-.grid .filaments i.empty{background:repeating-linear-gradient(-55deg,#373e47 0 3px,transparent 3px 7px);border:0;opacity:.69}
-.grid .filaments i.using{outline:0;box-shadow:inset 0 0 0 2px var(--mint),inset 0 0 0 3px #102c29}
-.grid .filaments i.using::before{content:"";position:absolute;top:1px;left:calc(50% - 4px);width:8px;height:5px;background:#081c1b;clip-path:polygon(0 0,100% 0,50% 100%)}
-.grid .filaments i.using span{transform:translateY(1px)}
+.card .filaments i:not(.empty,.unset){background:linear-gradient(170deg,#ffffff21,transparent 45%,#0002),var(--fil)}
+.card .filaments i span{color:var(--ink-slot);font:700 12px/1 var(--speed)}
+.grid .filaments i span{display:block}
+.card .filaments i.empty{background:repeating-linear-gradient(-55deg,#373e47 0 3px,transparent 3px 7px);border:0;opacity:.69}
+.card .filaments i.using{outline:0;box-shadow:inset 0 0 0 2px var(--mint),inset 0 0 0 3px #102c29}
+.card .filaments i.using::before{content:"";position:absolute;top:1px;left:calc(50% - 4px);width:8px;height:5px;background:#081c1b;clip-path:polygon(0 0,100% 0,50% 100%)}
+.card .filaments i.using span{transform:translateY(1px)}
+.wall .filaments{flex:1;padding:0;gap:3px}
+:is(.wall,.list) .filaments i{height:18px;container:swatch / inline-size}
+@container swatch (min-width:24px){.filaments i span{display:block;font-size:11px}}
 .grid .foot>.part{font-size:13px}
 @media(min-width:1800px){.grid .card{grid-template-rows:56px 158px 29px 23px 87px}.grid .filaments i{height:28px}.grid .foot{row-gap:9px}}
 
@@ -462,6 +471,31 @@ body.wallmode.hasRails:not(.noBottom){padding-bottom:calc(var(--rail) + env(safe
 @media(max-width:960px){.rankBar{gap:9px;font-size:13px}.rankEntries .rankStat{gap:5px;padding:0 7px}}
 @media(max-width:780px){.rankBar .rankLog{display:none}}
 @media(max-width:540px){.rankBar{display:grid;grid-template-columns:1fr auto;gap:6px;padding:6px 0}.rankBar .rankLog{display:flex}.rankBar .rankEntries,.rankNote{grid-column:1/-1;grid-row:2}.rankStat:first-child{border:0;padding-left:0}}
+
+/* Keep the board primary. Use the existing full standings and finish-order
+   dialogs on tablets, including large touch devices in landscape. */
+.statusPicker,#tools [data-do=standings]{display:none}
+@media(max-width:1199px),(max-width:1380px) and (pointer:coarse){
+ .autoFit #leaders,.autoFit #finish .chaser,.autoFit .bar #home span{display:none}
+ .autoFit #tools [data-do=standings]{display:flex;color:var(--gold)}
+ .autoFit #finish .orderLink{width:42px}
+ .autoFit #finish{justify-content:flex-start}
+ @media(min-width:960px){.autoFit .bar #home span{display:inline}}
+ .autoFit .bar{min-height:54px}
+ @media(min-width:741px){
+  .autoFit #overview{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;padding-top:8px}
+  .autoFit #overview>.title{grid-column:2;grid-row:1;margin:0!important;position:static;justify-content:flex-end}
+  .autoFit #overview .title h1,.autoFit #filters{display:none}
+  .autoFit .toolbar{grid-column:1;grid-row:1;align-items:center;gap:6px;margin:0;padding:0;border:0}
+  .autoFit #overview>.toolbar .sort{display:flex;height:42px}
+  .autoFit .statusPicker{display:block}
+  .statusPicker select{height:42px;padding:0 7px;background:#192e47;color:#dceeff;font-weight:600;font-size:14px;border:1px solid #416c9f;border-radius:9px;box-shadow:inset 0 3px #70b5ff}
+  .autoFit :is(#fleet,#arrangeBar){grid-column:1/-1}
+  .autoFit #search{font-size:16px}
+  .autoFit #search::placeholder{font-size:13px}
+  .autoFit .actions .search{width:clamp(170px,23vw,285px)}
+ }
+}
 .dialogBody .makerCredit{margin-top:14px;font-size:13px;text-align:center}
 .makerCredit a{display:inline-block;padding:6px 0;color:#c3cdd6;text-underline-offset:3px}
 .makerCredit a:hover{color:var(--mint)}

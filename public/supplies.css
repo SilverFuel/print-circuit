@@ -10,6 +10,22 @@
 .sp-actions,.sp-top,.sp-find {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sp-top,.sp-find {justify-content:space-between}
 .sp-top>select {width:auto;max-width:100%}
+.sp-savings{border-radius:10px;background:linear-gradient(110deg,#192a28,#181f25 70%);border:1px solid #344d4b;padding:0 15px;font-variant-numeric:tabular-nums}
+.sp-savings summary,.sp-savings>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:11px 0;overflow-wrap:anywhere}
+.sp-savings summary{cursor:pointer;list-style:none}
+.sp-savings summary::-webkit-details-marker{display:none}
+.sp-savings summary::after{content:"";width:7px;height:7px;border:solid #b3c4ce;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 4px 4px}
+.sp-savings[open] summary::after{transform:rotate(225deg);margin-top:8px}
+.sp-savings summary>span:first-child,.sp-savings>div>span:first-child{flex:1 1 200px}
+.sp-savings summary>span+span{flex:1 1 240px}
+.sp-savings summary strong{font:680 22px var(--speed);color:#e2fbf1}
+.sp-savings summary b{color:var(--gold);font-size:13px;display:inline-flex;align-items:center;gap:7px;margin-right:12px}
+.sp-savings summary b::before{content:"";background:repeating-conic-gradient(var(--gold) 0 25%,#463716 0 50%) 0 0 / 8px 8px;width:20px;height:12px;transform:skewX(-14deg)}
+.sp-savings>div{margin-top:7px;border-top:1px solid #ffffff18}
+@media(prefers-reduced-motion:no-preference){
+  .sp-record summary b::before{animation:bestPrice .95s ease-out}
+  @keyframes bestPrice{from{background-position-x:-24px;opacity:.45}to{background-position-x:0;opacity:1}}
+}
 .sp-actions {align-items:end;justify-content:end}
 .sp-actions label {flex:1 1 180px}
 .sp-page .btn {font-size:13px;padding-inline:12px}
@@ -24,7 +40,11 @@
 .sp-amount {font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
 .sp-amount meter {display:block;width:100%;height:12px;accent-color:var(--reel)}
 .sp-amount meter::-webkit-meter-optimum-value {background:var(--reel)}
-.sp-store{min-width:0;padding:12px 16px;border:1px solid #344249;border-radius:12px;background:#171e23;font-size:14px}
+.sp-store,.storeDeals{min-width:0;padding:12px 16px;border:1px solid #344249;border-radius:12px;background:#171e23;font-size:14px}
+.sp-store .storeDeals{margin-block:5px;padding:5px 0;border-inline:0;border-radius:0}
+#detail .storeDeals{margin-top:20px}
+.storeDeals .makerShop{color:#bfcad3;font-size:13px}
+.storeDeals .makerShop a{color:#d3dde5}
 .dialogBody .sp-store{margin-top:18px}
 .storeFoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 24px;padding:14px 0;border-top:1px solid #30383f;color:#bfcad3;font-size:13px;line-height:1.45}
 .storeFoot>span{flex:1 1 340px}
@@ -35,8 +55,8 @@
 .storeRow,.storeLinks,.storeInvite{display:flex;align-items:center;gap:5px 16px;flex-wrap:wrap}
 .sp-store .storeRow select{color:var(--ink);background:#10161a;border:1px solid #434e58;border-radius:8px;font-size:14px;width:auto;max-width:100%;min-height:40px;padding:6px 9px}
 .storeRow .storeLinks{margin-left:auto}
-.sp-store a{display:inline-flex;align-items:center;min-height:40px;text-decoration:underline;text-underline-offset:3px;color:#9deed9;font-weight:560}
-.sp-store a:hover{color:#fff}
+:is(.sp-store,.storeDeals) a{display:inline-flex;align-items:center;min-height:40px;text-decoration:underline;text-underline-offset:3px;color:#9deed9;font-weight:560}
+:is(.sp-store,.storeDeals) a:hover{color:#fff}
 .sp-store p,.storeFeedback{font-size:13px;line-height:1.5;color:#bdc8d0;margin:4px 0 0}
 .storeInvite{margin-top:10px;border-top:1px solid #364047;padding-top:10px}
 .storeInvite>div:first-child{flex:1 1 310px}

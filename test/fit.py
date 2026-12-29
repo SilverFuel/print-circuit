@@ -6,11 +6,17 @@ from layout import MEASURE, PREVIEW, action, settle
 
 DESKTOP = [(1280, 600), (1366, 650), (1440, 900), (3840, 2160), (1920, 1080)]
 TOUCH = [(320, 568), (375, 667), (390, 844), (812, 375), (844, 390), (744, 1133), (1133, 744), (768, 1024),
-         (1024, 768), (820, 1180), (1180, 820), (1024, 1366), (1366, 1024)]
+         (1024, 768), (820, 1180), (1180, 820), (1024, 1366), (1366, 1024),
+         (744, 1028), (1133, 639), (768, 906), (1024, 672), (820, 1080), (1180, 720), (1366, 924)]
 
 # Measure before any interaction can scroll a clipped card into view.
 FIT = r"""() => {
   const issues = [];
+  const tab = name => getComputedStyle(document.querySelector('#filters [data-filter="'+name+'"]'));
+  const all = tab('all'), printing = tab('printing');
+  if (!all.boxShadow.includes('rgb(112, 181, 255)') ||
+      all.getPropertyValue('--tone') === printing.getPropertyValue('--tone'))
+    issues.push('All printers needs a distinct blue accent');
   const doc = document.scrollingElement;
   if (scrollX || scrollY || doc.scrollHeight > doc.clientHeight + 1 || doc.scrollWidth > doc.clientWidth + 1)
     issues.push('Page scrolls: ' + doc.scrollWidth + 'x' + doc.scrollHeight);
@@ -42,7 +48,18 @@ FIT = r"""() => {
   const visible = selector => [...document.querySelectorAll(selector)].filter(e => rect(e).height);
   const chasers = visible('#finish .chaser');
   if (innerWidth <= 390 && chasers.length) issues.push('Extra finish estimates on phone');
-  if (innerWidth >= 1280) {
+  const folded = innerWidth < 1200 || (matchMedia('(pointer:coarse)').matches && innerWidth <= 1380);
+  if (folded) {
+    if (chasers.length || visible('#leaders .rankStat').length) issues.push('Secondary rows not folded');
+    check(document.querySelector('#tools [data-do=standings]'), 'Leaderboard shortcut');
+    check(document.querySelector('#finish .orderLink'), 'All estimates');
+    if (innerWidth >= 741) {
+      for (const name of ['#statusFilter','#search','#arrange','#order','#layout [data-do=auto]'])
+        check(document.querySelector(name), name);
+      if (visible('#filters .filter').length) issues.push('Duplicate filter controls');
+    }
+  }
+  if (innerWidth >= 1280 && !folded) {
     const style = getComputedStyle(next);
     const colors = (style.backgroundImage + ' ' + style.backgroundColor).match(/rgba?\([^)]+\)/g);
     if (!colors.some(color => {
@@ -64,6 +81,10 @@ FIT = r"""() => {
       if (!el.dataset.open || el.querySelector('strong').textContent !== ['Aurora','Vega','Atlas','Nova'][i])
         issues.push('Wrong finish order at ' + (i+2));
     });
+  }
+  for (const swatch of visible('.card .filaments i')) {
+    if (getComputedStyle(swatch).clipPath === 'none' || rect(swatch).width < 6)
+      issues.push('Missing or uncut filament swatch');
   }
   return issues;
 }"""
@@ -93,7 +114,21 @@ def run():
             for width, height in screens[1:]:
                 page.set_viewport_size({'width': width, 'height': height})
                 check(page, failures)
-            if not touch:
+            if touch:
+                page.locator('#tools [data-do=standings]').tap()
+                assert page.locator('.rc-board button.rc-place').count() == 11
+                page.locator('#modal [data-do=close]').tap()
+                page.locator('#finish .orderLink').tap()
+                assert page.locator('#modal .runningRow').count() == 5
+                page.locator('#modal [data-do=close]').tap()
+                page.locator('#statusFilter').select_option('attention')
+                assert page.locator('#fleet .card').count() == 2
+                page.set_viewport_size({'width':744,'height':1028})
+                assert page.locator('#statusFilter').input_value() == 'attention'
+                page.locator('#statusFilter').select_option('all')
+                check(page, failures)
+                assert page.locator('#fleet .filaments:visible').count() > 0
+            else:
                 page.locator('#finish .chaser:visible').first.click()
                 assert page.locator('#detail h1').inner_text() == 'Aurora'
                 action(page, 'back').click()

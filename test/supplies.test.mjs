@@ -5,11 +5,39 @@ import vm from 'node:vm';
 
 const api = {window:{},module:{}};
 vm.runInNewContext(readFileSync(new URL('../public/supplies.js',import.meta.url),'utf8'),api);
-const {assign,adjust,lookup,importSpools,quote,slotKey} = api.module.exports;
+const {assign,adjust,lookup,importSpools,quote,slotKey,savings} = api.module.exports;
 const roll={id:'one',grams:200,capacity:500,used:80,tare:110,material:'PLA',price:12};
 const slot={tag:'sample',number:2,material:'pla'};
 const target={key:slotKey('first',0,slot),slot};
 const ctx={read:(_key,otherwise)=>otherwise};
+
+test('repeat rolls compare full weights, credit only lower prices and count overpayment',()=>{
+  const first={...roll,brand:'Kite',color:'#Aa1122',paidIn:'USD'};
+  const cheaper={...first,id:'two',capacity:1000,price:20,brand:' kite ',material:'pla',color:'#aa1122'};
+  const high={...first,id:'three',price:15};
+  const [group]=savings([high,cheaper,first]);
+  assert.equal(group.net,100); // $4 below the original rate, then $3 above it.
+  assert.equal(group.items[0].best,true);
+  assert.equal(group.items[1].best,false);
+  assert.equal(group.items[1].base,24);
+  assert.equal(group.items[1].last,20);
+  assert.equal(savings([adjust(cheaper,'use',10),first])[0].net,400);
+  assert.equal(savings([{...cheaper,price:24},first])[0].items[0].best,false);
+  assert.equal(savings([high,first])[0].net,-300);
+  assert.equal(savings([cheaper]).length,0);
+});
+
+test('savings skip unknown or mismatched records and keep currencies separate',()=>{
+  const first={...roll,brand:'Kite',color:'#aa1122',paidIn:'USD'};
+  for(const patch of [{brand:''},{brand:'Other'},{material:'PETG'},{color:'#000000'},
+      {price:0},{price:-1},{capacity:0},{paidIn:'CAD'},{paidIn:undefined}]){
+    assert.equal(savings([{...first,id:'two',price:9,...patch},first]).length,0);
+  }
+  const yen={...first,paidIn:'JPY',price:2500};
+  const result=savings([{...yen,price:1800},{...first,price:10.25},first,yen]);
+  assert.equal(result.find(x=>x.currency==='USD').net,175);
+  assert.equal(result.find(x=>x.currency==='JPY').net,700);
+});
 
 test('a tagged roll follows the tag only across confirmed matching material',()=>{
   const saved=assign([],roll,target,true);

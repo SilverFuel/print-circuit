@@ -6,7 +6,7 @@ public = Path(__file__).resolve().parents[1] / 'public'
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel='chrome', headless=True,
         args=['--disable-background-networking', '--disable-extensions'])
-    p = browser.new_page(viewport={'width': 350, 'height': 780})
+    p = browser.new_page(viewport={'width': 350, 'height': 780}, locale='en-US',offline=True)
     errors = []
     p.on('pageerror', lambda e: errors.append(e))
     p.set_default_timeout(2000)
@@ -32,6 +32,7 @@ with sync_playwright() as pw:
         assert not errors, errors
 
     fits()
+    assert '$4.00 saved' in p.locator('.sp-savings summary').inner_text()
     store = p.locator('.sp-store')
     store.locator('select').select_option('eu')
     p.evaluate("draw('rolls')")
@@ -68,6 +69,10 @@ with sync_playwright() as pw:
     fits()
     p.locator('[name=roll]').select_option('0')
     assert p.locator('[name=kg]').input_value() == '24'
+    p.locator('[name=currency]').select_option('EUR')
+    assert 'priced in USD' in p.locator('output').inner_text()
+    p.locator('[name=currency]').select_option('USD')
+    assert 'Price' in p.locator('output').inner_text()
     p.locator('[name=title]').fill('Workshop')
     click('Save rates')
     p.set_viewport_size({'width': 920, 'height': 760})
@@ -76,6 +81,28 @@ with sync_playwright() as pw:
     assert p.locator('[name=kg]').input_value() == '24'
     assert p.evaluate('stock()[0].grams') == 500
     assert 'Price' in p.locator('output').inner_text()
+    fits()
+    p.evaluate("draw('rolls')")
+    click('+ Add roll')
+    p.locator('[name=brand]').fill('Kite')
+    p.locator('[name=price]').fill('18')
+    assert p.locator('[name=paidIn]').input_value() == 'USD'
+    click('Save roll')
+    assert p.locator('.sp-record').count() == 1
+    panel=p.locator('.sp-savings')
+    assert 'Personal best' in panel.inner_text()
+    assert '$10.00 saved' in panel.inner_text()  # $4 sample + $6 for Kite
+    panel.locator('summary').click()
+    assert 'First rate $24.00/kg' in panel.inner_text() and '$6.00 less' in panel.inner_text()
+    p.set_viewport_size({'width':350,'height':780})
+    fits()
+    p.evaluate("draw('rolls')")
+    assert '$10.00 saved' in panel.inner_text() and not p.locator('.sp-record').count()
+    click('Edit')
+    p.locator('[name=price]').fill('30')
+    click('Save roll')
+    assert '$2.00 more spent' in panel.inner_text()  # $4 sample minus $6 over the original rate
+    assert 'Personal best' not in panel.inner_text()
     fits()
     browser.close()
     print('Inventory and cost checks passed')

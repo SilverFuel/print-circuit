@@ -45,12 +45,13 @@
     <section id="overview">
       <div class="title"><h1>Timing board</h1>
         <div class="actions">
-          <label class="search"><input id="search" type="search" placeholder="Search printers, jobs…" aria-label="Search by name, model, job, location, material or status" autocomplete="off" maxlength="128"></label>
+          <label class="search"><input id="search" type="search" placeholder="Search printers…" aria-label="Search by name, model, job, location, material or status" autocomplete="off" maxlength="128"></label>
           <button class="btn" id="arrange" data-do="arrange">Arrange</button>
           <div class="seg" id="layout"></div>
         </div>
       </div>
       <div class="toolbar"><div id="filters" role="group" aria-label="Filter printers"></div>
+        <label class="statusPicker"><select id="statusFilter" aria-label="Filter printers"></select></label>
         <label class="sort"><select id="order" aria-label="Sort printers">
           <option value="default">My order</option><option value="status">Attention first</option><option value="soon">Finishing first</option><option value="name">Name A–Z</option><option value="model">Model A–Z</option>
         </select></label>

@@ -51,6 +51,15 @@ with sync_playwright() as playwright:
     paused = cards.filter(has_text='Luna')
     failed = cards.filter(has_text='Neptune')
     finished = cards.filter(has=page.locator('.check'))
+    missing = cards.filter(has_text='Echo').locator('.metric strong')
+    assert missing.inner_text() == 'No signal'
+    assert missing.evaluate("""el => {
+        const wave = el.getAnimations({subtree:true}).find(a => a.animationName === 'radioSearch');
+        const size = () => getComputedStyle(el,'::after').backgroundSize;
+        const start = size();
+        wave.currentTime = wave.effect.getTiming().duration / 2;
+        return size() !== start;
+    }""")
     assert printing.count() == 5 and finished.count() == 2
     assert cards.locator('.issueEdge').count() == 2
     assert not finished.locator('.issueEdge').count()
@@ -111,6 +120,14 @@ with sync_playwright() as playwright:
             target.classList.remove(mode);
             return stopped && getComputedStyle(el).backgroundImage.includes('repeating-linear-gradient');
         }""", mode), mode
+        if mode != 'calm':
+            assert missing.evaluate("""(el, mode) => {
+                document.body.classList.add(mode);
+                const icon = getComputedStyle(el,'::after');
+                const stopped = icon.animationName === 'none' || icon.animationPlayState === 'paused';
+                document.body.classList.remove(mode);
+                return stopped;
+            }""", mode), mode
         if mode in ('stillFlags', 'oledSaver', 'previewSaver'):
             assert finished.first.locator('.track').evaluate("""(bar, mode) => {
                 document.body.classList.add(mode);
@@ -131,6 +148,16 @@ with sync_playwright() as playwright:
     assert bars.count() == 2
     assert bars.evaluate_all("""els => els.every(el => el.style.width === '68%' &&
         el.getAnimations().some(a => a.effect.getTiming().duration === 700))""")
+    assert bars.evaluate_all("""els => {
+        const colors = els.map(el => {
+            const change = el.getAnimations().find(a => a.effect.getTiming().duration === 700);
+            return [0, 200, 700].map(ms => {
+                change.currentTime = ms;
+                return getComputedStyle(el).backgroundColor;
+            });
+        });
+        return new Set(colors[0]).size === 3 && colors[0].every((color,i) => color === colors[1][i]);
+    }""")
     page.evaluate("read(1,{state:'finished',percent:100,minutes:0})")
     leader = page.locator('#finish')
     assert leader.locator('b').inner_text() == 'Aurora'
@@ -152,8 +179,10 @@ with sync_playwright() as playwright:
     assert paused.locator('.stop').is_visible()
     assert paused.locator('.issueEdge').count() == 1
     page.evaluate("read(3,{connection:'disconnected'})")
+    assert cards.nth(3).locator('.metric strong').evaluate("el=>getComputedStyle(el,'::after').animationName")=='radioSearch'
     page.evaluate("read(3,{connection:'live',state:'finished'})")
     assert cards.nth(3).evaluate('el=>pulses(el).length') == 0
+    assert cards.nth(3).locator('.metric strong').evaluate("el=>getComputedStyle(el,'::after').content")=='none'
     page.locator('[data-do=grid]').click()
     page.locator('#order').select_option('name')
     assert cards.evaluate_all('els => els.some(el=>el.getAnimations().some(a=>a.effect.getTiming().duration===300))')
@@ -163,6 +192,24 @@ with sync_playwright() as playwright:
     assert page.locator('.issueEdge rect').evaluate('el=>getComputedStyle(el).animationName') == 'none'
     assert paused.evaluate("el=>getComputedStyle(el,'::before').animationName")=='none'
     assert paused.locator('.track i').evaluate("el=>getComputedStyle(el,'::after').animationName")=='none'
+    assert missing.evaluate("""el => {
+        const icon = getComputedStyle(el,'::after');
+        return icon.animationName === 'none' && icon.content !== 'none' && Number(icon.opacity) > 0;
+    }""")
+    # Both meters should deepen continuously, even when all animation is disabled.
+    assert page.evaluate("""() => {
+        let previous = Infinity;
+        return [1, 25, 50, 75, 99].every(percent => {
+            read(7,{percent});
+            const card = document.querySelector('[data-id=example7]');
+            const fill = selector => getComputedStyle(card.querySelector(selector)).backgroundColor;
+            const color = fill('.track i');
+            const [r,g,b] = color.match(/[0-9]+/g).map(Number);
+            const darker = r+g+b < previous;
+            previous = r+g+b;
+            return color === fill('.miniTrack i') && darker && g>r && g>b && g>150;
+        });
+    }""")
 
     page.reload()
     page.evaluate("""() => {
@@ -200,5 +247,5 @@ with sync_playwright() as playwright:
     check_angles(page.locator('.cp-progress'))
     assert not errors, errors
     browser.close()
-    print('Passed: angled progress bars, failed print flash, paired progress, caution, edge, '
+    print('Passed: angled progress bars, failed print flash, paired green shading, radio waves, caution, edge, '
           'gold finish sweep and pulses, next finish, movement, reconnect and reduced motion.')

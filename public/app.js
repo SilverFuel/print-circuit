@@ -311,12 +311,12 @@ function fitWall(){
   const height=Math.min(390,Math.max(floor,Math.floor(size.ch)));
   fleet.style.setProperty('--cols',size.cols);
   fleet.style.setProperty('--height',height+'px');
-  fleet.classList.toggle('short',height<(innerWidth>=1800?296:235));
+  fleet.classList.toggle('short',height<(innerWidth>=1800?296:252));
   fleet.classList.toggle('tiny',height<170);
   fleet.classList.toggle('compact',compact);
   fleet.classList.toggle('micro',compact&&(height<77||size.cw<206));
   fleet.classList.toggle('narrow',compact&&size.cw<206);
-  fleet.classList.toggle('roomy',!compact&&height>=182&&size.cw>=246);
+  fleet.classList.toggle('roomy',!compact&&height>=182&&size.cw>=220);
 }
 function renderOverview(){
   const all=customOrder.sort(visible());
@@ -325,10 +325,14 @@ function renderOverview(){
   $('arrangeBar').hidden=!arranging;
   const categories=[['all','All printers',''],['printing','Printing','green'],['attention','Attention','amber'],['finished','Finished','blue'],['idle','Idle','muted'],['other','Incomplete','muted']];
   const results=searched();
+  const options=[];
   update($('filters'),categories.map(([id,title,c])=>{
     const n=results.filter(d=>matches(d,id)).length;
+    options.push('<option value="'+id+'">'+title+' ('+n+')</option>');
     return '<button class="filter '+c+'" data-filter="'+id+'" aria-pressed="'+(filter===id)+'">'+(c?'<i></i>':'')+title+' <span>'+n+'</span></button>';
   }).join(''));
+  update($('statusFilter'),options.join(''));
+  $('statusFilter').value=filter;
   update($('layout'),Object.entries(views).map(([a,label])=>iconButton(a,a,label,'aria-pressed="'+(layout===a)+'"')).join(''));
   const fleet=$('fleet'),arr=sorted(results);
   if(arranging&&fleet.querySelector('.dragging'))return;
@@ -452,6 +456,7 @@ function renderDetail(d) {
    '<section class="panel jobPanel">'+edge(d)+'<h3>Print status</h3>'+jobPanel+nozzlePanel(d)+
    (valid&&inUse?'<div class="activeFil"><span>Active filament</span><b><i style="--fil:'+slotColor(inUse)+'"></i>'+esc((d.units||[]).find(u=>u.slots.includes(inUse)).name)+' · Slot '+inUse.number+' · '+esc(inUse.material||'Unknown')+'</b></div>':'')+'</section></div>'+
    extra+(valid&&d.units?.length?'<div class="allams">'+d.units.map((u,i)=>ams(u,i,d,ctx)).join('')+'</div>':'')+
+   (ctx&&valid&&d.units?.length?window.CircuitStore?.deals?.()||'':'')+
    (ctx&&window.CircuitRecords?window.CircuitRecords.chart(d.id,ctx):'');
   const focused=$('detail').contains(document.activeElement)?document.activeElement?.dataset.do:null;
   const pane=$('detail');
@@ -484,6 +489,7 @@ function render(){
   update($('signal'),'<span class="signal '+(sample||lost?'amber':live?'green':'muted')+'"><i></i>'+online+'</span>');
   const canExpand=document.fullscreenEnabled;
   update($('tools'),(sample&&owner?action('real','Exit preview','primary'):!sample&&owner&&!data.enabled?action('start','Start monitoring','primary'):'')+
+    (!ranks.hidden?iconButton('standings','trophy','Leaderboard and failure log'):'')+
     ((sample||owner)&&workshop?'<button class="btn openShop" data-do="workshop" aria-label="Workshop" title="Workshop">'+ico('shop',19)+'<span>Workshop</span></button>':'')+
     (!pick?iconButton('display','moon','TV and OLED settings'):'')+
     iconButton('desktop','bell',rules().settings.enabled?'Alert settings':'Alert settings · Muted','aria-pressed="'+(!sample&&owner&&alerts.enabled()&&rules().settings.enabled)+'"')+
@@ -801,6 +807,10 @@ function error(e){
   const msg=e.message||'Unable to connect. Try again.';
   if($('modal').open)$('dialogError').textContent=msg;else message(msg);
 }
+function filterBy(value){
+  filter=value;
+  if(filter==='all')setView('auto');else render();
+}
 document.addEventListener('click',ev=>{
   if(ev.target.closest('a'))return;
   const b=ev.target.closest('.card[data-id]')||ev.target.closest('button');if(!b)return;
@@ -814,7 +824,7 @@ document.addEventListener('click',ev=>{
   if(b.dataset.open){$('modal').close();select(b.dataset.open);return;}
   if(b.dataset.move){customOrder.move(b.dataset.move,Number(b.dataset.slot));$('modal').close();render();return;}
   if(b.dataset.id)arranging?positionPicker(b.dataset.id):select(b.dataset.id);
-  else if(b.dataset.filter){filter=b.dataset.filter;filter==='all'?setView('auto'):render();}
+  else if(b.dataset.filter)filterBy(b.dataset.filter);
   else if(b.dataset.do)doAction(b.dataset.do).catch(error);
 });
 document.addEventListener('submit',async ev=>{
@@ -843,6 +853,7 @@ document.addEventListener('keydown',ev=>{
 $('search').insertAdjacentHTML('beforebegin',ico('find'));
 $('arrange').insertAdjacentHTML('afterbegin',ico('move',16));
 $('search').addEventListener('input',render);
+$('statusFilter').addEventListener('change',ev=>filterBy(ev.target.value));
 $('order').insertAdjacentHTML('beforebegin',ico('sort'));
 $('order').insertAdjacentHTML('afterend',ico('down',14));
 $('order').value=get('order')||'default';

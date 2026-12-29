@@ -6,6 +6,8 @@
     !document.body.matches('.oledSaver,.previewSaver') && !!Element.prototype.animate;
   const ease = 'cubic-bezier(.2,.75,.28,1)';
   const lift = [{ transform:'translateY(7px)', opacity:.4 },{ transform:'none', opacity:1 }];
+  // Keep the same green hue as lightness falls from 76% to 36%.
+  const printColor = percent => 'hsl(139 88% ' + (76 - .4 * percent) + '%)';
 
   function leader(el,id) {
     const next = id || '';
@@ -37,7 +39,7 @@
   // Keep the current animation phase when a temperature or timestamp changes.
   function retain(old,fresh) {
     const pending = [];
-    for (const selector of ['.status','.issueEdge','.track']) {
+    for (const selector of ['.status','.issueEdge','.track','.metric strong.text']) {
       const from = old.querySelector(selector), to = fresh.querySelector(selector);
       if (!from || !to || from.className.toString() !== to.className.toString()) continue;
       for (const animation of from.getAnimations?.({subtree:true}) || []) {
@@ -60,12 +62,14 @@
     el.dataset.printer = id;
     el.dataset.state = state;
     el.dataset.progress = percent ?? '';
+    if (state === 'printing' && percent != null) el.style.setProperty('--print-fill',printColor(percent));
+    else el.style.removeProperty('--print-fill');
     if (!canMove() || document.body.classList.contains('stillFlags')) return;
     if (!same && el.id === 'detail') el.animate(lift,{duration:240,easing:ease});
     if (last === 'printing' && state === 'printing' && from && percent != null && +from !== percent) {
-      for (const bar of el.querySelectorAll('.miniTrack i,.track i')) {
-        bar.animate([{width:from+'%'},{width:percent+'%'}],{duration:700,easing:ease});
-      }
+      const frames = [from,percent].map(p => ({width:p+'%', backgroundColor:printColor(p)}));
+      for (const bar of el.querySelectorAll('.miniTrack i,.track i'))
+        bar.animate(frames,{duration:700,easing:ease});
     }
     // Never replay a finish on startup, reconnect, return from filtering or sort.
     if (state === 'finished' && ['printing','paused','preparing'].includes(last)) {
