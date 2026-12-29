@@ -13,8 +13,42 @@ def check(page, reduced):
     page.context.set_offline(True)
     page.set_default_timeout(4000)
     page.goto(PREVIEW)
-    page.locator('.card').filter(has_text='Neptune').click()
+    card = page.locator('.card').filter(has_text='Neptune')
+    guide = 'https://wiki.bambulab.com/en/a2l/troubleshooting/clogging'
+    # Confirm the real browser opens a separate tab without contacting the Wiki.
+    page.context.route('https://wiki.bambulab.com/**', lambda route: route.fulfill(
+        status=200, content_type='text/html', body='<title>Offline guide</title>'))
+    for view in ['grid', 'list', 'wall', 'auto']:
+        page.locator('[data-do='+view+']').click()
+        link = card.locator('a.reason')
+        expect(link).to_have_attribute('href', guide)
+        assert link.evaluate("""el=>!el.closest('button') && el.target==='_blank' &&
+            el.relList.contains('noopener') && el.relList.contains('noreferrer') &&
+            el.referrerPolicy==='no-referrer'""")
+        with page.context.expect_page(timeout=4000) as tab:
+            if view == 'list':
+                link.press('Enter')
+            else:
+                link.locator('span').click()
+        expect(tab.value).to_have_url(guide)
+        tab.value.close()
+        expect(page.locator('#detail')).to_be_hidden()
+    link.focus()
+    page.evaluate("() => {demo.devices[8].nozzle.current++;render()}")
+    expect(link).to_be_focused()
+    page.locator('[data-do=arrange]').click()
+    expect(card.locator('a')).to_have_count(0)
+    card.locator('.reason').click()
+    expect(page.locator('#modal .positions')).to_be_visible()
+    page.keyboard.press('Escape')
+    page.locator('[data-do=doneArrange]').click()
+    card.locator('.identity').click()
     alert = page.locator('#detail .warning')
+    expect(alert).to_contain_text('Nozzle blocked')
+    expect(alert.locator('.fixLinks a')).to_have_attribute('href', guide)
+    page.keyboard.press('Escape')
+    expect(card.locator('.identity')).to_be_focused()
+    card.locator('.metric strong').click()
     expect(alert).to_contain_text('Nozzle blocked')
     alert.locator('[data-care=log]').click()
     expect(alert.locator('.careSaved')).to_have_text('Care logged')
@@ -77,4 +111,4 @@ with sync_playwright() as api:
         check(page, reduced)
         page.close()
     browser.close()
-    print('Offline care logging, persistent alerts, separate issues, undo and reduced motion passed.')
+    print('Offline Wiki links, care logging, persistent alerts, separate issues, undo and reduced motion passed.')

@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const icons={
+ auto:'<path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5"/><rect x="7" y="8" width="10" height="8" rx="1"/>',
  trophy:'<path d="M7 4h10v4c0 5-2 7-5 7s-5-2-5-7V4Zm0 2H3v1a5 5 0 0 0 5 5m9-6h4v1a5 5 0 0 1-5 5M12 15v5m-5 0h10"/>',
  shop:'<path d="M4 6h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2ZM8 6V3h8v3M2 11h20M8 10v3m8-3v3"/>',
  moon:'<path d="M20.7 14.5A9 9 0 0 1 9.5 3.3a9 9 0 1 0 11.2 11.2Z"/><path d="M17 3v6m-3-3h6"/>',
@@ -42,7 +43,15 @@ const action=(id,label,cls='')=>'<button class="btn '+cls+'" data-do="'+id+'">'+
 function update(el,html){if(el.source!==html){el.innerHTML=html;el.source=html;}}
 function get(key){try{return localStorage.getItem('pr-'+key)}catch{return null}}
 function save(key,v){try{localStorage.setItem('pr-'+key,v)}catch{}}
-let layout=['wall','list'].includes(get('layout'))?get('layout'):'grid', filter='all', selection=null, actual=null, sample=location.protocol==='file:', lost=false, pairKey=sessionKey(), restoreScroll=0, lastFocus=null;
+const views={auto:'Auto · Fit all printers',grid:'Grid view',list:'List view',wall:'Wall view · Fit to screen'};
+let layout=['grid','wall','list'].includes(get('fit-layout'))?get('fit-layout'):'auto', filter='all', selection=null, actual=null, sample=location.protocol==='file:', lost=false, pairKey=sessionKey(), restoreScroll=0, lastFocus=null;
+const fitted=()=>layout==='auto'||layout==='wall';
+function setView(view){
+  layout=view;
+  save('fit-layout',view);
+  scrollTo(0,0);
+  render();
+}
 function sessionKey(){try{return sessionStorage.getItem('printroom-screen')||''}catch{return ''}}
 const demo=sampleFleet();
 let arranging=false,pausedTicker=get('ticker')==='paused',positions=new Map();
@@ -54,6 +63,7 @@ const advisory=d=>notices.kind(d)==='advisory';
 const urgent=d=>needs(d)&&!advisory(d)&&rules().allowed(d);
 const oled=window.PrintCircuitOLED;
 const motion=window.PrintCircuitMotion;
+let hotends=new Map();
 const dataset=()=>sample?demo:actual;
 const visible=()=>dataset()?.devices.filter(d=>!d.hidden)??[];
 const workshop=window.CircuitWorkshop;
@@ -123,12 +133,14 @@ function showOrder(){
 }
 function finishBoard(all) {
   const order=runningOrder(all), leader=order[0];
-  const more=order.length>1?'<button data-do="runningOrder" class="orderLink" title="Finish order" aria-label="View all '+order.length+' finish estimates">'+
-    order.slice(1,4).map(({d,at},i)=>'<span class="chaser"><i>0'+(i+2)+'</i><strong>'+esc(d.name)+'</strong><time>'+esc(timeLabel(at))+'</time></span>').join('')+
-    '<span class="expandOrder">'+ico('down',15)+'</span></button>':'';
+  const title=d=>esc([d.name,d.location,d.job,shortTime(d.minutes)+' left'].filter(Boolean).join(' · '));
+  const more=order.length>1?order.slice(1,10).map(({d,at},i)=>
+    '<button class="chaser" data-open="'+d.id+'" title="'+title(d)+'"><i>'+String(i+2).padStart(2,'0')+'</i>'+
+    '<strong>'+esc(d.name)+'</strong><time>'+esc(timeLabel(at))+'</time></button>').join('')+
+    '<button data-do="runningOrder" class="orderLink" title="Finish order" aria-label="View all '+order.length+' finish estimates">'+ico('down',16)+'</button>':'';
   const flag='<span class="finishFlag" aria-hidden="true"></span><span class="nextLabel">Next finish</span>';
   const d=leader?.d;
-  update($('finish'),d?'<button data-open="'+d.id+'" class="nextJob" title="'+esc([d.name,d.location,d.job].filter(Boolean).join(' · '))+'">'+flag+
+  update($('finish'),d?'<button data-open="'+d.id+'" class="nextJob" title="'+title(d)+'">'+flag+
     '<b>'+esc(d.name)+'</b><span class="finishAt">'+esc(timeLabel(leader.at))+'</span><span class="finishLeft">'+esc(shortTime(d.minutes))+' left</span></button>'+more:
     '<div class="nextJob noEstimate">'+flag+'<b>No estimate yet</b></div>');
   motion?.leader($('finish'),d?.id);
@@ -241,7 +253,10 @@ function metric(d) {
   if (!sub&&!layer && !d.fault) sub='<span class="hint">'+esc(getHint(d))+'</span>';
   if(needs(d)){
     const reason=esc(alertReason(d));
-    sub='<span class="part reason '+(advisory(d)?'advice':'issue')+'" title="'+reason+'">'+ico('warn',15)+'<span>'+reason+'</span></span>';
+    const guide=!arranging&&window.CircuitHelp?.repairAttrs(d.model,[d.fault,d.faultDetail].join(' '));
+    const label=reason+(guide?' · Open Bambu help in a new tab':'');
+    sub='<'+(guide?'a '+guide+' aria-label="'+label+'"':'span')+' class="part reason '+(advisory(d)?'advice':'issue')+'" title="'+label+'">'+
+      ico('warn',15)+'<span>'+reason+'</span>'+(guide?'</a>':'</span>');
   }
   const name=job?d.job||'Job name pending':'';
   return '<span class="metric">'+main+sub+layer+'</span><span class="job" title="'+esc(name)+'">'+
@@ -251,7 +266,7 @@ function card(d) {
   const k=key(d), tone=info[k]?.[1]||'muted';
   let footer='';
   if(reporting(d)){
-    if(d.nozzle?.current!=null)footer+=part('nozzle',degree(d.nozzle.current),'hot');
+    if(d.nozzle?.current!=null)footer+=nozzleBadge(d);
     if(d.bed?.current!=null)footer+=part('bed',degree(d.bed.current),'warm');
     if(!footer)footer=part('wifi','Receiving updates');
     footer+=filamentStrip(d);
@@ -260,30 +275,48 @@ function card(d) {
   const number=String(positions.get(d.id)).padStart(2,'0');
   const badge='<span class="place'+(arranging?' dragHandle':'')+'">'+(arranging?ico('grip'): '')+number+'</span>';
   const place=d.location?'<span class="placeName" title="'+esc(d.location)+'">'+ico('pin',13)+esc(d.location)+'</span>':'';
-  return '<button class="card '+tone+(urgent(d)?' flagged':'')+(!rules().allowed(d)?' calm':'')+'" data-id="'+d.id+'">'+edge(d)+badge+'<span class="identity"><b>'+esc(d.name)+'</b><span>Bambu Lab '+esc(nameOf(d))+'</span></span>'+
-    '<span class="statuses">'+status(d)+linkStatus(d)+'</span><span class="photo">'+printImage(d)+'</span>'+metric(d)+'<span class="foot">'+footer+'</span>'+place+'</button>';
+  // A repair link and the printer button must be separate keyboard targets.
+  // In Arrange the whole tile is one movable button, including its warning.
+  const outer=arranging?'button':'div',identity=arranging?'span':'button';
+  return '<'+outer+' class="card '+tone+(urgent(d)?' flagged':'')+(!rules().allowed(d)?' calm':'')+'" data-id="'+d.id+'">'+edge(d)+badge+'<'+identity+' class="identity"><b>'+esc(d.name)+'</b><span>Bambu Lab '+esc(nameOf(d))+'</span></'+identity+'>'+
+    '<span class="statuses">'+status(d)+linkStatus(d)+'</span><span class="photo">'+printImage(d)+'</span>'+metric(d)+'<span class="foot">'+footer+'</span>'+place+'</'+outer+'>';
 }
 function edge(d){
   return urgent(d)?'<svg aria-hidden="true" class="issueEdge" width="100%" height="100%"><rect width="100%" height="100%" rx="13" pathLength="100"/></svg>':'';
 }
 
+// Choose whole rows using the space left after the header, controls and alert rails.
+// Keep printer order stable. If photos no longer fit, prefer a shorter text layout.
+function tileSize(n,w,h,compact){
+  const gap=compact?5:10, minWidth=compact?142:220;
+  let best={score:-Infinity};
+  for(let cols=1;cols<=Math.min(n,Math.max(1,Math.floor((w+gap)/(minWidth+gap))));cols++){
+    const rows=Math.ceil(n/cols),cw=(w+gap)/cols-gap,ch=Math.max(1,(h+gap)/rows-gap);
+    const ratio=compact?2.65:1.54;
+    const score=Math.min(cw/ratio,ch)-Math.abs(cw/ch-ratio)*5-(rows*cols-n)*3;
+    if(score>best.score)best={cols,cw,ch,score};
+  }
+  return best;
+}
 function fitWall(){
   const fleet=$('fleet');
-  if(layout!=='wall'||$('overview').hidden)return;
-  const n=fleet.children.length;
-  if(!n)return;
+  if(!fitted()||!fleet||$('overview').hidden||!fleet.children.length||fleet.querySelector('.blank'))return;
   const zoom=parseFloat(getComputedStyle(document.documentElement).zoom)||1;
   const w=fleet.clientWidth,h=(innerHeight-fleet.getBoundingClientRect().top-scrollY-$('bottomRail').getBoundingClientRect().height)/zoom-10;
-  let best={score:-Infinity};
-  for(let cols=1;cols<=Math.min(n,Math.max(1,Math.floor((w+10)/230)));cols++){
-    const rows=Math.ceil(n/cols),cw=(w+10)/cols-10,ch=(h+10)/rows-10;
-    const score=Math.min(cw/1.54,ch)-Math.abs(cw/ch-1.54)*5-(rows*cols-n)*5;
-    if(score>best.score)best={cols,ch,score};
-  }
-  fleet.style.setProperty('--cols',best.cols||1);
-  fleet.style.setProperty('--height',Math.min(390,Math.max(innerWidth<730?172:134,best.ch||150))+'px');
-  fleet.classList.toggle('short',best.ch<(innerWidth>=1800?296:235));
-  fleet.classList.toggle('tiny',best.ch<170);
+  const n=fleet.children.length;
+  let size=tileSize(n,w,h,false);
+  const compact=size.ch<136;
+  if(compact)size=tileSize(n,w,h,true);
+  const floor=compact?44:134;
+  const height=Math.min(390,Math.max(floor,Math.floor(size.ch)));
+  fleet.style.setProperty('--cols',size.cols);
+  fleet.style.setProperty('--height',height+'px');
+  fleet.classList.toggle('short',height<(innerWidth>=1800?296:235));
+  fleet.classList.toggle('tiny',height<170);
+  fleet.classList.toggle('compact',compact);
+  fleet.classList.toggle('micro',compact&&(height<77||size.cw<206));
+  fleet.classList.toggle('narrow',compact&&size.cw<206);
+  fleet.classList.toggle('roomy',!compact&&height>=182&&size.cw>=246);
 }
 function renderOverview(){
   const all=customOrder.sort(visible());
@@ -296,10 +329,10 @@ function renderOverview(){
     const n=results.filter(d=>matches(d,id)).length;
     return '<button class="filter '+c+'" data-filter="'+id+'" aria-pressed="'+(filter===id)+'">'+(c?'<i></i>':'')+title+' <span>'+n+'</span></button>';
   }).join(''));
-  update($('layout'),['grid','list','wall'].map(a=>iconButton(a,a,a==='wall'?'Wall view · Fit to screen':a==='list'?'List view':'Grid view','aria-pressed="'+(layout===a)+'"')).join(''));
+  update($('layout'),Object.entries(views).map(([a,label])=>iconButton(a,a,label,'aria-pressed="'+(layout===a)+'"')).join(''));
   const fleet=$('fleet'),arr=sorted(results);
   if(arranging&&fleet.querySelector('.dragging'))return;
-  if(!fleet.classList.contains(layout))fleet.className=layout;
+  if(!fleet.classList.contains(layout)||fleet.classList.contains('auto')!==(layout==='auto'))fleet.className=layout==='auto'?'auto wall':layout;
   if(!arr.length) {
     const widen=filter!=='all'&&results.length;
     const help=widen?action('allResults','Show all matches ('+results.length+')'):'<p>Try a name, part of a job, a material or a status like “paused”.</p>'+action('reset','Clear filters');
@@ -315,10 +348,18 @@ function renderOverview(){
     if(!tile||tile.html!==html) {
       const template=document.createElement('template');template.innerHTML=html;
       const el=template.content.firstChild;
-      if(tile){
+      if(tile&&tile.tagName!==el.tagName){
+        tile.replaceWith(el);
+        tile=el;
+      }else if(tile){
+        const focus=tile.contains(document.activeElement)?document.activeElement:null;
         tile.className=el.className;
         const resume=motion?.retain(tile,el);
         tile.replaceChildren(...el.childNodes);resume?.();
+        if(focus&&focus!==tile){
+          const guide=focus.matches('a')&&tile.querySelector('a.reason');
+          (guide||tile.querySelector('button.identity'))?.focus({preventScroll:true});
+        }
       }else tile=el;
       tile.html=html;
     }
@@ -341,8 +382,37 @@ function ams(unit,index,d,ctx) {
     return '<div class="tray '+(s.active?'selected':'')+'"><span class="number">'+s.number+'</span><span class="reel '+(!roll&&!s.color?'blank-reel':'')+'" style="--fil:'+slotColor(roll||s)+'"></span><b>'+esc(mat)+'</b><small>'+(s.active?'Active ': '')+qty+'</small>'+(roll?'<span class="rollLabel" title="'+esc(roll.brand)+'">'+esc(roll.brand)+'</span>':'')+'</div>';
   }).join('')+'</div></section>';
 }
+function nozzleBadge(d){
+  const r=hotends.get(d.id);
+  if(!r)return part('nozzle',degree(d.nozzle.current),'hot');
+  const summary=[r.material,degree(r.current)+'C',r.label,r.hasRange?'AMS '+r.min+'–'+r.max+'°C':'',r.target>0?'Target '+degree(r.target)+'C':''].filter(Boolean).join(' · ');
+  return '<span class="part hot thermal '+r.tone+'" title="'+esc(summary)+'" aria-label="'+esc(summary)+'">'+ico('nozzle',16)+
+    (r.fresh?'':'Last ')+degree(r.current)+'<b>'+r.symbol+'</b><span>'+esc([r.material,r.fresh?r.label:''].filter(Boolean).join(' · '))+'</span></span>';
+}
+function nozzlePanel(d){
+  const r=hotends.get(d.id);
+  if(!r||(!active(d)&&!r.material))return '';
+  const words=[r.material||'Filament unknown',r.hasRange?'AMS range '+r.min+'–'+r.max+'°C':'No AMS range reported'];
+  const delta=Math.round((r.current-r.target)*10)/10;
+  const target=r.fresh&&r.target>0?(delta===0?'At target':Math.abs(delta)+'° '+(delta<0?'below':'above')+' target'):'';
+  const average=r.average!=null?(sample?'Sample average':'5 min avg')+' '+r.average.toFixed(1)+'°C'+(r.count?' · '+r.count+' readings':''):'';
+  const stamp=sample?'Sample data':Number.isFinite(r.age)?ageText(r.age):'Time unknown';
+  const markers=r.fresh&&r.hasRange?temperatureGauge(r):'';
+  const reading=Number.isFinite(r.current)?degree(r.current)+'C':'—';
+  return '<section class="nozzlePanel thermal '+r.tone+'"><div class="nozzleLine"><b>'+ico('nozzle',17)+' Hotend · '+esc(reading)+'</b>'+
+    '<strong>'+esc([r.symbol,r.label||target].filter(Boolean).join(' '))+'</strong></div><div>'+esc(words.join(' · '))+'</div>'+markers+
+    '<div class="nozzleLine"><span>'+esc([r.label?target:'',average].filter(Boolean).join(' · '))+'</span><small>'+esc(stamp)+'</small></div></section>';
+}
+function temperatureGauge(r){
+  const low=Math.min(r.min,r.current,r.target>0?r.target:r.min)-10;
+  const high=Math.max(r.max,r.current,r.target||0)+10;
+  const pos=t=>100*(t-low)/(high-low)+'%';
+  return '<div class="heatScale" aria-hidden="true" style="--from:'+pos(r.min)+';--to:'+pos(r.max)+';--current:'+pos(r.current)+'">'+
+    (r.target>0?'<i title="Target" style="left:'+pos(r.target)+'"></i>':'')+'</div>';
+}
 function heat(d,id,label) {
   const h=reporting(d)?d[id]:null;
+  if(id==='nozzle'&&h?.current!=null&&hotends.get(d.id)?.fresh===false)label='Last '+label.toLowerCase();
   if(id==='chamber'&&h?.current==null)return '';
   return '<div class="heat">'+ico(id,22)+'<div><span>'+label+'</span><b>'+degree(h?.current)+(h?.target>0?'<small> / '+degree(h.target)+'</small>':'')+'</b></div></div>';
 }
@@ -379,7 +449,7 @@ function renderDetail(d) {
    warningPanel(d,ctx)+
    (partial(d)?'<div class="partialNote">'+ico('wifi')+'Job status unknown. Only changes received since connecting are shown.</div>':'')+
    '<div class="detailGrid '+(info[k]?.[1]||'muted')+'"><section class="panel scene"><div class="photo">'+printImage(d)+'</div><div class="heats">'+heat(d,'nozzle','Nozzle'+(d.tool?' · '+esc(d.tool):''))+heat(d,'bed','Bed')+heat(d,'chamber','Chamber')+'</div></section>'+
-   '<section class="panel jobPanel">'+edge(d)+'<h3>Print status</h3>'+jobPanel+
+   '<section class="panel jobPanel">'+edge(d)+'<h3>Print status</h3>'+jobPanel+nozzlePanel(d)+
    (valid&&inUse?'<div class="activeFil"><span>Active filament</span><b><i style="--fil:'+slotColor(inUse)+'"></i>'+esc((d.units||[]).find(u=>u.slots.includes(inUse)).name)+' · Slot '+inUse.number+' · '+esc(inUse.material||'Unknown')+'</b></div>':'')+'</section></div>'+
    extra+(valid&&d.units?.length?'<div class="allams">'+d.units.map((u,i)=>ams(u,i,d,ctx)).join('')+'</div>':'')+
    (ctx&&window.CircuitRecords?window.CircuitRecords.chart(d.id,ctx):'');
@@ -400,6 +470,7 @@ function render(){
   const data=dataset();
   if(!data)return;
   const all=visible(), live=all.filter(d=>['live','waiting','stale'].includes(d.connection)).length;
+  hotends=window.CircuitHeat?.observe(lost&&!sample?[]:all,sample)||new Map();
   rules().observe(all);
   const pick=all.find(d=>d.id===selection);
   const owner=actual?.owner;
@@ -424,9 +495,10 @@ function render(){
   $('pair').hidden=true;
   $('overview').hidden=!!pick;
   $('detail').hidden=!pick;
-  document.body.classList.toggle('wallmode',layout==='wall'&&!pick);
-  update($('projectSupport'),!arranging&&(pick||layout!=='wall')&&ctx?window.CircuitStore?.footer(ctx)||'':'');
-  oled?.observe(all,layout==='wall'&&!pick&&!arranging,!!data.enabled&&(!lost||sample));
+  document.body.classList.toggle('wallmode',fitted()&&!pick);
+  document.body.classList.toggle('autoFit',layout==='auto'&&!pick);
+  update($('projectSupport'),!arranging&&(pick||!fitted())&&ctx?window.CircuitStore?.footer(ctx)||'':'');
+  oled?.observe(all,fitted()&&!pick&&!arranging,!!data.enabled&&(!lost||sample));
   if(pick)renderDetail(pick);else {
     $('detail').removeAttribute('data-printer');
     renderOverview();
@@ -443,7 +515,7 @@ function select(id,push=true){
     else history.replaceState({detail:!!id},'',url);
   }
   render();scrollTo(0,id?0:restoreScroll);
-  if(!id&&lastFocus)document.querySelector('[data-id="'+lastFocus+'"]')?.focus({preventScroll:true});
+  if(!id&&lastFocus)document.querySelector('[data-id="'+lastFocus+'"] button.identity')?.focus({preventScroll:true});
   if(id)$('detail').querySelector('button')?.focus({preventScroll:true});
 }
 function previousNext(step){
@@ -464,13 +536,21 @@ function modal(title,body){
   $('modal').innerHTML='<div class="dialogHead"><h2 id="modalTitle">'+title+'</h2>'+iconButton('close','close','Close')+'</div>'+body+'<p role="alert" id="dialogError"></p>';
   if(!$('modal').open)$('modal').showModal();
 }
+function aboutLinks(){
+  const body=$('modal').querySelector('.dialogBody');
+  body.insertAdjacentHTML('beforeend','<p class="usageTerms">Free for personal, noncommercial use. Businesses and organizations need a paid license before use. '+
+    '<a href="https://chamferworks.com/#faq" target="_blank" rel="noopener noreferrer">Request a quote ↗</a> · '+
+    '<a href="https://github.com/SilverFuel/print-circuit/blob/main/LICENSE.md" target="_blank" rel="noopener noreferrer">Read the license ↗</a></p>');
+  window.CircuitStore?.append(body,shopContext());
+  body.insertAdjacentHTML('beforeend','<p class="makerCredit">Print Circuit · Made by <a href="https://chamferworks.com/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Chamferworks ↗</a></p>');
+}
 function settings(){
   const list=actual.devices.map(d=>'<div class="deviceEdit" data-row="'+d.id+'"><label class="check"><input aria-label="Monitor '+esc(d.original)+'" type="checkbox" '+(d.hidden?'':'checked')+'><span>'+esc(d.model)+'</span></label>'+
     '<input type="text" maxlength="48" placeholder="'+esc(d.original)+'" aria-label="Display name for '+esc(d.original)+'" value="'+esc(d.alias)+'">'+
     '<input type="text" maxlength="48" placeholder="Location" aria-label="Location for '+esc(d.original)+'" value="'+esc(d.location)+'">'+
     '<input maxlength="15" inputmode="decimal" aria-label="IP address for '+esc(d.original)+'" value="'+esc(d.manual)+'" placeholder="Auto"></div>').join('');
   modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer to hide it and stop monitoring it. Enter an IP only if automatic discovery misses it.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
-  window.CircuitStore?.append($('modal').querySelector('.dialogBody'),shopContext());
+  aboutLinks();
 }
 function editLocation(){
   const d=actual.devices.find(t=>t.id===selection);
@@ -545,8 +625,8 @@ function dismissIssues(id){
 }
 function displaySettings(){
   const delays=[5,10,15,30,60,0].map(n=>'<option value="'+n+'" '+(oled.delay()===n?'selected':'')+'>'+(n?n+' minutes':'Off')+'</option>').join('');
-  modal('TV and OLED settings','<div class="dialogBody"><label class="check"><input id="guard" type="checkbox" '+(oled.enabled()?'checked':'')+'>OLED protection in wall view</label><p>Shift the board a pixel each minute and dim it after five quiet minutes. Keep your TV’s own screen protection on.</p>'+
-    '<label class="network">Screensaver after<select id="delay">'+delays+'</select></label><p>A small moving readout replaces the board. New problems or activity wake it.</p><p>Preview lasts 12 seconds. Click, tap or press a key to end it early.</p></div><div class="dialogFoot">'+action('saverTest','Preview screensaver','link')+action('setDisplay',layout==='wall'?'Save':'Use wall view','primary')+'</div>');
+  modal('TV and OLED settings','<div class="dialogBody"><label class="check"><input id="guard" type="checkbox" '+(oled.enabled()?'checked':'')+'>OLED protection in Auto and Wall</label><p>Shift the board a pixel each minute and dim it after five quiet minutes. Keep your TV’s own screen protection on.</p>'+
+    '<label class="network">Screensaver after<select id="delay">'+delays+'</select></label><p>A small moving readout replaces the board. New problems or activity wake it.</p><p>Preview lasts 12 seconds. Click, tap or press a key to end it early.</p></div><div class="dialogFoot">'+action('saverTest','Preview screensaver','link')+action('setDisplay',fitted()?'Save':'Use wall view','primary')+'</div>');
   const sync=()=>{$('delay').disabled=!$('guard').checked};
   $('guard').onchange=sync;sync();
 }
@@ -586,7 +666,7 @@ function clearSharedView(){
   oled?.endPreview?.();
   oled?.observe([],false,false);
   $('topRail').hidden=$('bottomRail').hidden=true;
-  document.body.classList.remove('hasRails','previewSaver','wallmode');
+  document.body.classList.remove('hasRails','previewSaver','wallmode','autoFit');
   $('leaders').hidden=true;
   for(const id of ['signal','tools','detail','notice','fleet','finish','leaders','projectSupport','floating','topRail','bottomRail'])update($(id),'');
   $('overview').hidden=$('detail').hidden=true;
@@ -673,7 +753,7 @@ async function doAction(a) {
     case 'display':displaySettings();break;
     case 'setDisplay':
       oled.setDelay(Number($('delay').value));oled.setEnabled($('guard').checked);$('modal').close();
-      await doAction('wall');break;
+      setView(fitted()?layout:'wall');break;
     case 'saverTest':$('modal').close();moveSaver();oled.preview();break;
     case 'ticker':pausedTicker=!pausedTicker;save('ticker',pausedTicker?'paused':'running');ticker();break;
     case 'issues':showIssues();break;
@@ -690,7 +770,7 @@ async function doAction(a) {
     case 'doneArrange':finishArrange();break;
     case 'restoreOrder':customOrder.reset();render();break;
     case 'location':editLocation();break;
-    case 'grid':case 'list':case 'wall':layout=a;save('layout',a);scrollTo(0,0);render();break;
+    case 'auto':case 'grid':case 'list':case 'wall':setView(a);break;
     case 'back':back();break;
     case 'next':previousNext(1);break;
     case 'prev':previousNext(-1);break;
@@ -702,7 +782,7 @@ async function doAction(a) {
     case 'preview':case 'real':$('modal').close();sample=a==='preview';reset();select(null);break;
     case 'about':
       modal('Sample preview','<div class="dialogBody"><p>These example printers, jobs and readings are fictional. For your own printers, open <b>Start Print Circuit.cmd</b> in the extracted folder on your PC.</p></div>');
-      window.CircuitStore?.append($('modal').querySelector('.dialogBody'),shopContext());
+      aboutLinks();
       break;
     case 'share':sharing();break;
     case 'shareStart':actual.sharing=await api('share',{address:$('address').value});sharing();break;
@@ -722,7 +802,8 @@ function error(e){
   if($('modal').open)$('dialogError').textContent=msg;else message(msg);
 }
 document.addEventListener('click',ev=>{
-  const b=ev.target.closest('button');if(!b)return;
+  if(ev.target.closest('a'))return;
+  const b=ev.target.closest('.card[data-id]')||ev.target.closest('button');if(!b)return;
   if(b.hasAttribute('data-care')){
     const ctx=shopContext(selection);
     if(ctx)window.CircuitCare?.handle(b,ctx,ctx.devices.find(d=>d.id===selection));
@@ -733,7 +814,7 @@ document.addEventListener('click',ev=>{
   if(b.dataset.open){$('modal').close();select(b.dataset.open);return;}
   if(b.dataset.move){customOrder.move(b.dataset.move,Number(b.dataset.slot));$('modal').close();render();return;}
   if(b.dataset.id)arranging?positionPicker(b.dataset.id):select(b.dataset.id);
-  else if(b.dataset.filter){filter=b.dataset.filter;render();}
+  else if(b.dataset.filter){filter=b.dataset.filter;filter==='all'?setView('auto'):render();}
   else if(b.dataset.do)doAction(b.dataset.do).catch(error);
 });
 document.addEventListener('submit',async ev=>{

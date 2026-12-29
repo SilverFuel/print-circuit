@@ -124,21 +124,26 @@ function jobTitle(value) {
   return value.split(/[\\/]/).at(-1).trim().slice(0, 144) || null
 }
 
-function packedHeat(value, max) {
+function packedHeat(value, max, now) {
   const packed = integer(value)
   if (packed === null) return null
-  return { current: number(packed & 0xffff, max), target: number(packed >>> 16, max) }
+  const heat = { current: number(packed & 0xffff, max), target: number(packed >>> 16, max) }
+  if (now != null && heat.current !== null) heat.at = now
+  return heat
 }
 
-function updateHeat(heat, data, key, max, packed) {
-  const values = packedHeat(packed, max)
+function updateHeat(heat, data, key, max, packed, now) {
+  const values = packedHeat(packed, max, now)
   if (values) {
     Object.assign(heat, values)
     return true
   }
   const current = number(data[key + '_temper'], max, -40)
   const target = number(data[key + '_target_temper'], max)
-  if (current !== null) heat.current = current
+  if (current !== null) {
+    heat.current = current
+    if (now != null) heat.at = now
+  }
   if (target !== null) heat.target = target
   return current !== null || target !== null
 }
@@ -151,19 +156,20 @@ function updateSlot(previous, tray) {
   if (tray.tray_type === 'Empty' || (state !== null && !(state & 1) && !(state & 4))) {
     return { ...emptySlot(), empty: true }
   }
+  // A spool is present, but its previous profile is no longer known.
+  if (state === 9 && !tray.tray_type) return emptySlot()
+  const id = tray.tag_uid
+  // A stable local alias lets a roll follow a slot change. Never forward a raw RFID.
+  const tag = typeof id === 'string' && /^[a-f0-9]{8,32}$/i.test(id) && !/^0+$/.test(id)
+    ? createHash('sha256').update('roll/'+id.toUpperCase()).digest('hex').slice(0,24) : null
+  if ('tag_uid' in tray && slot.tag && tag !== slot.tag) slot = emptySlot()
   if ('tray_type' in tray) {
     const name = typeof tray.tray_type === 'string' ? tray.tray_type.trim() : ''
     const material = name.length <= 48 && materialPattern.test(name) ? name : null
     if (material !== slot.material && slot.material) slot = emptySlot()
     slot.material = material
   }
-  if ('tag_uid' in tray) {
-    const id = tray.tag_uid
-    if (typeof id === 'string' && /^[a-f0-9]{8,32}$/i.test(id) && !/^0+$/.test(id)) {
-      // A stable local alias lets a roll follow a slot change. Never forward a raw RFID.
-      slot.tag = createHash('sha256').update('roll/'+id.toUpperCase()).digest('hex').slice(0,24)
-    } else delete slot.tag
-  }
+  if (tag) slot.tag = tag
   if ('tray_color' in tray) {
     const color = tray.tray_color
     slot.color = typeof color === 'string' && /^[\da-f]{6}(?:[\da-f]{2})?$/i.test(color)
@@ -171,6 +177,19 @@ function updateSlot(previous, tray) {
   }
   if ('remain' in tray) slot.remaining = integer(tray.remain, 100)
   if (slot.material || slot.color || (state !== null && (state & 1))) slot.empty = false
+  // Bounds can arrive separately. Never combine a new spool's setting with
+  // a bound from the previous spool or a cleared profile.
+  if (slot.tag !== previous.tag || (previous.color && slot.color !== previous.color)) {
+    delete slot.nozzleMin
+    delete slot.nozzleMax
+  }
+  if ('nozzle_temp_min' in tray) slot.nozzleMin = integer(tray.nozzle_temp_min, 500, 1)
+  if ('nozzle_temp_max' in tray) slot.nozzleMax = integer(tray.nozzle_temp_max, 500, 1)
+  if (slot.empty || ('tray_type' in tray && !slot.material) ||
+      slot.nozzleMin === null || slot.nozzleMax === null || slot.nozzleMin >= slot.nozzleMax) {
+    delete slot.nozzleMin
+    delete slot.nozzleMax
+  }
   return slot
 }
 
@@ -254,6 +273,8 @@ class Filaments {
         number: index + 1, material: slot.material, color: slot.color,
         remaining: slot.remaining, empty: slot.empty,
         ...(slot.tag && !slot.empty ? {tag:slot.tag} : {}),
+        ...(slot.material && slot.nozzleMin != null && slot.nozzleMax != null
+          ? {nozzleMin:slot.nozzleMin, nozzleMax:slot.nozzleMax} : {}),
         active: !slot.empty && !slot.conflict && source === id * 256 + index,
       })),
     }))
@@ -274,7 +295,7 @@ class Tools {
     if (!this.dual) this.selected = 0
   }
 
-  update(device) {
+  update(device, now) {
     let changed = false
     const ext = device?.extruder
     const state = integer(ext?.state)
@@ -287,7 +308,7 @@ class Tools {
     for (const info of rows(ext?.info)) {
       const id = integer(info.id, 1)
       if (id === null) continue
-      const heat = packedHeat(info.temp, 500)
+      const heat = packedHeat(info.temp, 500, now)
       const source = integer(info.snow, 65535)
       if (!heat && source === null) continue
       const head = this.heads.get(id) ?? {}
@@ -305,7 +326,7 @@ class Tools {
         if (id === null || addr === null) continue
         if (id < 16) {
           if (this.mounted?.addr !== addr) this.mounted = { addr }
-          if ('temp' in info) this.mounted.heat = packedHeat(info.temp, 500)
+          if ('temp' in info) this.mounted.heat = packedHeat(info.temp, 500, now)
           if ('snow' in info) this.mounted.source = integer(info.snow, 65535)
         } else if (id === 16 + addr && this.mounted?.addr === addr) {
           this.mounted = null
@@ -411,12 +432,14 @@ export class Telemetry {
     }
     if (s.minutes === null) this.estimateAt=null
     else if (integer(p.mc_remaining_time, 1_000_000) !== null) this.estimateAt=now
-    changed = updateHeat(s.nozzle, p, 'nozzle', 500) || changed
+    const selected = this.#tools.selected
+    changed = this.#tools.update(p.device, now) || changed
+    if (selected !== this.#tools.selected) s.nozzle = unknownHeat()
+    changed = updateHeat(s.nozzle, p, 'nozzle', 500, undefined, now) || changed
     changed = updateHeat(s.bed, p, 'bed', 200, p.device?.bed?.info?.temp) || changed
     if (this.#hasChamber) {
       changed = updateHeat(s.chamber, p, 'chamber', 150, p.device?.ctc?.info?.temp) || changed
     }
-    changed = this.#tools.update(p.device) || changed
     changed = this.#filaments.update(p.ams) || changed
     for (const [field,name] of [['cooling_fan_speed','Part'],['big_fan1_speed','Auxiliary'],['big_fan2_speed','Chamber'],['heatbreak_fan_speed','Hotend']]) {
       if (!(field in p)) continue
@@ -459,11 +482,12 @@ export class Telemetry {
 
   snapshot(now = Date.now()) {
     // The caller owns freshness. Never count down minutes from receipt time.
-    const { tool, nozzle, source } = this.#tools.snapshot(this.#status.nozzle, this.#filaments.legacySource)
+    const { tool, nozzle: { current, target, at }, source } = this.#tools.snapshot(this.#status.nozzle, this.#filaments.legacySource)
     const alert = this.#error ?? this.#hms
     const issues = this.#hms?.issues ?? []
     return structuredClone({
-      ...this.#status, tool, nozzle, fault: alert?.label ?? null, faultDetail: alert?.detail ?? null,
+      ...this.#status, tool, nozzle: { current, target }, nozzleAt: at ?? null,
+      fault: alert?.label ?? null, faultDetail: alert?.detail ?? null,
       hmsReported: this.#status.hmsReported === true, errorReported: this.#status.errorReported === true,
       issues: this.#error ? [this.#error, ...issues].slice(0, maxIssues) : issues,
       units: this.#filaments.snapshot(source),

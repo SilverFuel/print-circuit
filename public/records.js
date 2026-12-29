@@ -30,7 +30,7 @@
       if(Number.isFinite(n) && n >= (humidity?0:-40) && n <= (humidity?100:500))
         values[label+(humidity?' %':' °C')]=n;
     }
-    add('Nozzle',d.nozzle?.current);
+    if(d.nozzleAge==null||d.nozzleAge<=90000)add('Nozzle',d.nozzle?.current);
     add('Bed',d.bed?.current);
     add('Chamber',d.chamber?.current);
     function ams(label,unit) {
@@ -686,13 +686,13 @@
   }
   function leaders(ctx){
     const rows=standings(ctx,history(ctx),'rate').filter(p=>p.count);
-    const top=rows[0],last=rows.at(-1);
-    const mark=(p,label)=>'<span class="rankStat"><small>'+label+'</small><b>'+ctx.esc(p.name)+'</b><strong>'+percent(p.rate)+'</strong><em>'+p.finished+'/'+p.count+'</em></span>';
-    if(!top)return '<span class="rankNote">Standings start with the first tracked result.</span>';
-    if(rows.length===1)return mark(top,'Only scored printer');
-    if(top.rank===last.rank)return '<span class="rankNote">'+rows.length+' printers tied at '+percent(top.rate)+'</span>';
-    const label=(row,title)=>rows.some(other=>other!==row&&other.rank===row.rank)?'Tied '+title.toLowerCase():title;
-    return mark(top,label(top,'Best'))+mark(last,label(last,'Lowest'));
+    if(!rows.length)return '<span class="rankNote">Standings start with the first tracked result.</span>';
+    const mark=p=>{
+      const title=ctx.esc(p.name+' · '+p.finished+' of '+p.count+' finished · '+p.failed+' failed');
+      return '<span class="rankStat" title="'+title+'"><small>'+String(p.rank).padStart(2,'0')+'</small>'+
+        '<b>'+ctx.esc(p.name)+'</b><strong>'+percent(p.rate)+'</strong><em>'+p.finished+'/'+p.count+'</em></span>';
+    };
+    return '<span class="rankEntries">'+rows.slice(0,10).map(mark).join('')+'</span>';
   }
   window.CircuitRecords=Object.freeze({mount,observe,chart,hours,observedHours,leaders});
 })();

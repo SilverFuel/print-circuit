@@ -39,7 +39,7 @@ test('merge partial reports, honor zero values, return a detached allowlisted sn
   sensor.ingest({ print: { nozzle_temper: 220, bed_target_temper: 0 } }, 2)
   assert.deepEqual(sensor.snapshot(999), {
     state: 'printing', job: 'ring', layer: 63, layers: 136, percent: 50.5, minutes: 56,
-    speed: 'Standard', nozzle: { current: 220, target: 220 }, bed: { current: 54.5, target: 0 },
+    speed: 'Standard', nozzle: { current: 220, target: 220 }, nozzleAt: 2, bed: { current: 54.5, target: 0 },
     chamber: { current: null, target: null }, units: [], fault: null, faultDetail: null, issues: [], tool: null, updatedAt: 2,
     hmsReported: false, errorReported: false,
   })
@@ -206,6 +206,60 @@ test('conflicting tray entries are unknown, even after a repeated entry', () => 
   assert.equal(slot.empty, false)
 })
 
+test('AMS nozzle ranges merge per slot, clear on roll changes and require a complete valid pair', () => {
+  const sensor = new Telemetry('P1P')
+  const update = (fields, id = 0) => {
+    sensor.ingest({ print: { ams: { tray_now: 0, ams: [{ id: 0, tray: [{ id, ...fields }] }] } } })
+    const [slot] = sensor.snapshot().units[0].slots
+    assert.equal('nozzleMin' in slot, 'nozzleMax' in slot)
+    return slot.nozzleMin == null ? null : [slot.nozzleMin, slot.nozzleMax]
+  }
+  const pla = { tray_type: 'PLA', tag_uid: 'ABCDEF01', nozzle_temp_min: '190', nozzle_temp_max: '230' }
+  assert.deepEqual(update(pla), [190, 230])
+  assert.deepEqual(update({ remain: 12, tag_uid: 'abcdef01' }), [190, 230])
+  assert.deepEqual(update({ ...pla, nozzle_temp_max: 215 }, 1), [190, 230])
+  assert.deepEqual(update({ nozzle_temp_max: 225 }), [190, 225])
+  assert.equal(update({ tray_type: 'PETG', nozzle_temp_min: 240 }), null)
+  assert.deepEqual(update({ nozzle_temp_max: '270' }), [240, 270])
+  assert.deepEqual(update(pla), [190, 230])
+  assert.equal(update({ tag_uid: 'ABCDEF02', tray_type: 'PLA' }), null)
+  assert.equal(update({ nozzle_temp_max: 240 }), null)
+  for (const change of [
+    { nozzle_temp_min: '0' }, { nozzle_temp_max: null }, { nozzle_temp_max: 501 }, { nozzle_temp_min: 230 },
+    { nozzle_temp_min: 210.5 }, { nozzle_temp_max: '225°C' }, { nozzle_temp_min: 250, nozzle_temp_max: 220 },
+    { tag_uid: '00000000' }, { tray_type: 'Empty' }, { tray_type: '' }, { state: 8 }, { state: 9 },
+  ]) {
+    assert.deepEqual(update(pla), [190, 230])
+    assert.equal(update(change), null, JSON.stringify(change))
+  }
+  assert.equal(update({ ...pla, tray_type: '<unknown>' }), null)
+  assert.deepEqual(update({ ...pla, tag_uid: '00000000', tray_color: 'EE1000FF' }), [190, 230])
+  assert.equal(update({ tray_color: '228844FF', nozzle_temp_max: 260 }), null)
+})
+
+test('only measurements of the selected nozzle advance its timestamp', () => {
+  const sensor = new Telemetry('P1S')
+  const update = (print, at) => {
+    sensor.ingest({ print }, at)
+    return sensor.snapshot().nozzleAt
+  }
+  assert.equal(update({ nozzle_target_temper: 220 }, 10), null)
+  assert.equal(update({ nozzle_temper: '212.5' }, 20), 20)
+  assert.equal(update({ nozzle_temper: '212.5' }, 30), 30)
+  assert.equal(update({ nozzle_temper: false, nozzle_target_temper: 210, bed_temper: 55 }, 40), 30)
+  assert.equal(update({ command: 'push_status', wifi_signal: -60 }, 50), 30)
+  assert.equal(update({ nozzle_temper: 0 }, 60), 60)
+})
+
+test('a dual-head printer cannot reuse a direct reading for a different nozzle', () => {
+  const sensor = new Telemetry('H2D')
+  sensor.ingest({ print: { nozzle_temper: 210, device: { extruder: { state: 0x8002 } } } }, 10)
+  assert.equal(sensor.snapshot().nozzleAt, 10)
+  sensor.ingest({ print: { device: { extruder: { state: 0x8012 } } } }, 20)
+  assert.equal(sensor.snapshot().nozzle.current, null)
+  assert.equal(sensor.snapshot().nozzleAt, null)
+})
+
 test('dual extruder selection follows state even when info is absent', () => {
   const sensor = new Telemetry('H2C')
   sensor.ingest({ print: { device: {
@@ -213,15 +267,19 @@ test('dual extruder selection follows state even when info is absent', () => {
     extruder: { state: 0x8012, info: [
       { id: 1, temp: packed(221, 220), snow: 259 }, { id: 0, temp: packed(30, 0), snow: 65535 },
     ] },
-  }, ams: { ams: [{ id: 1, tray: [{ id: 3, tray_type: 'PLA' }] }] } } })
+  }, ams: { ams: [{ id: 1, tray: [{ id: 3, tray_type: 'PLA' }] }] } } }, 100)
   const p = sensor.snapshot()
   assert.deepEqual(p.nozzle, { current: 221, target: 220 })
+  assert.equal(p.nozzleAt, 100)
   assert.deepEqual(p.bed, { current: 69, target: 70 })
   assert.deepEqual(p.chamber, { current: 32, target: 40 })
   assert.equal(p.units[0].slots[0].active, true)
   assert.equal(p.tool, 'Left')
-  sensor.ingest({ print: { device: { extruder: { state: 0x8002 } } } })
+  sensor.ingest({ print: { device: { extruder: { info: [{ id: 0, temp: packed(30, 0) }] } } } }, 200)
+  assert.equal(sensor.snapshot().nozzleAt, 100)
+  sensor.ingest({ print: { device: { extruder: { state: 0x8002 } } } }, 300)
   assert.equal(sensor.snapshot().nozzle.current, 30)
+  assert.equal(sensor.snapshot().nozzleAt, 200)
   assert.equal(sensor.snapshot().units[0].slots[0].active, false)
 })
 
@@ -238,16 +296,22 @@ for (const model of ['H3C', 'P3C']) {
         zone_info: [{ zone_id: 1, humidity_raw: '28' }, { zone_id: 0, humidity_raw: '33' }],
         tray: [{ id: 5, tray_type: 'PLA', state: 27 }],
       }] },
-    } })
+    } }, 100)
     const p = sensor.snapshot()
     assert.equal(p.nozzle.current, 220)
+    assert.equal(p.nozzleAt, 100)
     assert.equal(p.tool, 'T6')
     assert.equal(p.units[0].slots[0].active, true)
     assert.equal(p.units[0].name, model === 'H3C' ? 'AMS 3H' : 'AMS 3P')
     assert.deepEqual(p.units[0].zones, [{ name: 'Z1', humidity: 33 }, { name: 'Z2', humidity: 28 }])
-    sensor.ingest({ print: { device: { nozzle: { info: [{ id: 21, addr_id: 5 }] } } } })
+    sensor.ingest({ print: { device: { extruder: { info: [{ id: 0, temp: packed(130, 0) }] } } } }, 200)
+    assert.equal(sensor.snapshot().nozzleAt, 100)
+    sensor.ingest({ print: { device: { nozzle: { info: [{ id: 21, addr_id: 5 }] } } } }, 300)
     assert.equal(sensor.snapshot().tool, null)
     assert.equal(sensor.snapshot().nozzle.current, null)
+    assert.equal(sensor.snapshot().nozzleAt, null)
+    sensor.ingest({ print: { device: { nozzle: { info: [{ id: 0, addr_id: 1 }] } } } }, 400)
+    assert.equal(sensor.snapshot().nozzleAt, null)
   })
 }
 

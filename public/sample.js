@@ -19,13 +19,15 @@ function sampleFleet() {
     const slots=Array.from({length:n},(_,j)=>{
       const color=palette[(offset+j)%palette.length];
       return {number:j+1,empty:!color,color,material:color?(j===2?'PETG':'PLA'):null,tag:color?'sample'+i+'-'+j:null,
+        ...(color&&i!==3?{nozzleMin:j===2?230:200,nozzleMax:j===2?255:225}:{}),
         remaining:color?86-(j*17+i*5)%75:null,active:active&&j===(i===0?5:1)};
     });
     const heat=(current,target)=>({current,target});
     return {id:'example'+i,model,name,state,job,percent,minutes,layer,layers,
       location:['North bench','North bench','East wall','East wall','East wall','Rack A · 1','Rack A · 2','Rack A · 3','Rack A · 4','South bench','South bench'][i],
       connection,age:connection==='live'?3000:null,lifetimeHours:connection==='live'?328+i*103:null,lifetimeAt:Date.now(),
-      nozzle:active?heat(220,220):heat(26,0),bed:active?heat(55,55):heat(25,0),
+      nozzle:active?heat(i===5?196:i===7?228:220,220):heat(26,0),bed:active?heat(55,55):heat(25,0),
+      sampleMean:i===5?198.2:i===7?226.4:219.6,
       chamber:i<5?heat(active?35:24,0):heat(null,null),tool:i===0?'T6':null,speed:active?'Standard':null,
       fault:i===2?'Filament runout':i===8?'Print failed':null,
       faultDetail:i===8?'Nozzle blocked. Check the hotend in Bambu Studio.':null,

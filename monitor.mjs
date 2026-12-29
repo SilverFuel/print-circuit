@@ -114,6 +114,8 @@ export class Monitor {
   snapshot(owner=true,now=Date.now()) {
     const devices=this.devices.filter(d=>owner || !d.hidden).map(d=>{
       const data=d.telemetry?.snapshot(now);
+      // A tablet clock may differ from the host. Compare times on the same PC.
+      if(Number.isFinite(data?.nozzleAt))data.nozzleAge=Math.max(0,now-data.nozzleAt);
       // Roll links belong only to the owner. Shared screens show plain AMS data.
       if (!owner && data) {
         delete data.lifetimeHours;

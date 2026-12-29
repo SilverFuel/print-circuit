@@ -256,6 +256,12 @@ test('standings sort known results, tie fairly, exclude unknown outcomes and fil
   ]);
   ctx.write('availability',{'0':{online:6000,watched:9000}});
   ctx.write('service',{meters:{'0':{reading:800,source:'Printer',timestamp:now}}});
+  const top=api.leaders(ctx);
+  assert.equal(top.match(/class="rankStat"/g).length,4);
+  assert.match(top,/<small>01<\/small><b>Bravo<\/b>/);
+  assert.match(top,/<small>02<\/small><b>Charlie<\/b>.*<small>02<\/small><b>Delta<\/b>/);
+  assert.match(top,/<small>04<\/small><b>Alpha<\/b><strong>50%<\/strong>/);
+  assert.doesNotMatch(top,/Echo|Hidden/);
   api.mount(root,ctx,'standings');
   click('standings-csv');
   const board=(await csv()).split('\r\n');

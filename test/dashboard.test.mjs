@@ -85,6 +85,9 @@ test('a temperature change never extends a job estimate',t=>{
   t.mock.timers.tick(51000);report({print:{nozzle_temper:215}});
   assert.equal(status().connection,'live');
   assert.equal(status().nozzle.current,215);
+  assert.equal(status().nozzleAge,0);
+  t.mock.timers.tick(2000);report({print:{bed_temper:70}});
+  assert.equal(status().nozzleAge,2000);
   assert.equal(status().state,'unknown');
   assert.equal(status().percent,null);
   assert.equal(status().minutes,null);
@@ -329,7 +332,7 @@ test('command-line monitoring starts immediately and serves only the approved bo
   await app.listen();
   assert(mon.enabled);
   const owner=endpoints[0];
-  for(const file of ['/help.js','/care.js','/care.css','/store.js','/search.js','/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/planner.css','/supplies.css','/records.css','/workshop.css']){
+  for(const file of ['/hotend.js','/hotend.css','/help.js','/care.js','/care.css','/store.js','/search.js','/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/planner.css','/supplies.css','/records.css','/workshop.css']){
     assert.equal((await owner(file)).status,200,file);
   }
   for(const file of ['/server.mjs','/retired.json','/custom.js','/images/../style.css']){

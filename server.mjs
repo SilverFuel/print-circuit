@@ -27,7 +27,7 @@ async function json(req) {
 
 function staticFile(url,res) {
   const path=url==='/' ? '/index.html' : url;
-  if(!/^\/(index\.html|(?:app|sample|search|alerts|notices|order|oled|help|store)\.js|(?:style|board)\.css|(?:motion|workshop|planner|supplies|records|care)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
+  if(!/^\/(index\.html|(?:app|sample|search|alerts|notices|order|oled|help|store)\.js|(?:style|board)\.css|(?:motion|workshop|planner|supplies|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
   try{
     const bytes=readFileSync(new URL('./public'+path,import.meta.url));
     send(res,200,bytes,mime[path.split('.').pop()]);

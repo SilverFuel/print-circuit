@@ -2,6 +2,8 @@
 
 See which Bambu Lab printer finishes next and which one needs a hand. Give each printer a name and a location, then arrange them the way they sit in your room.
 
+**Free for personal, noncommercial use.** Businesses and organizations need a paid license before use. [Request a quote from Chamferworks](https://chamferworks.com/#faq) or [read the short license](LICENSE.md). Keep your paid invoice. There are no activation keys or license check-ins.
+
 ## Get started on Windows
 
 You’ll need a Windows PC with [Node.js LTS for Windows (64-bit)](https://nodejs.org/en/download) and [Bambu Studio](https://bambulab.com/en/download/studio). Use the default install folders. Make sure you can see your printers in Studio and the PC is on the same private network as the printers.
@@ -22,11 +24,16 @@ The preview uses made-up jobs. On your PC, the app uses printer pictures from Ba
 
 - **Settings** lets you rename printers, add locations and uncheck printers you don’t want monitored. **Save changes** keeps these preferences in your browser and leaves Studio unchanged.
 - **Arrange** lets you drag printers or tap one to pick a numbered position. Select **Done** to finish. **My order** restores your layout after sorting.
-- Switch between **Grid view**, **List view** and **Wall view**. Search by name, model, location, job, material or status. Try “done,” “stuck” or “offline.” Search also handles common typos.
-- **Next finish** opens that printer. Select the arrow beside it to see the full finish order. Open any printer for progress, temperatures, layers and AMS readings.
-- **Leaderboard** shows the highest and lowest recorded success rates. Select it to see how many jobs each score is based on and find the failure log.
+- **Auto** fits the printers to your screen. On short screens, it trades photos for compact rows. Choose **Grid**, **List** or **Wall** for a different view. Tap **All printers** to fit the board again.
+- Search by name, model, location, job, material or status. Try “done,” “stuck” or “offline.” Search also handles common typos.
+- **Next finish** highlights the first printer due to finish in green. Select any name in the finish order to see the job, or use the arrow to see all estimates.
+- **Leaderboard** shows up to ten printers ranked by success rate. Select the row for the full standings, job counts and failure log. A printer gets its first score after the board sees a job run and finish or fail.
 
-Green means printing. Yellow calls out a pause. Red means failure or an active error. When a print finishes, the badge pulses twice and stays checkered. A printer notice stays separate from the job. You can see the job name and the reason it stopped together. The line below the flag shows whether the printer is connected.
+Green means printing. Yellow means paused. A failed job has a red bar that flashes briefly every five seconds. A gold, checkered bar marks a finished print. A printer notice stays separate from the job. Tap the warning for Bambu help, or tap the rest of the card for job details and connection status.
+
+**How hot is the nozzle?** Open a printing card to compare its temperature with the printer’s target and the range reported for the active AMS slot. The dot shows the measured temperature, the green band shows the range and the white line marks the target. With no range, the board compares only to the target. “Near target” means within 3°C. These are display cues. The app never changes the temperature.
+
+The average uses distinct readings seen in this tab over the last five minutes of printing with the same job, tool, filament and target. It needs at least two readings. A reading more than 90 seconds old is marked as old. The live board checks the local monitor about every three seconds. Charts save points at least 30 seconds apart.
 
 ## Pick your alerts
 
@@ -85,7 +92,7 @@ Sharing starts off. Use a trusted private network because the local HTTP link is
 
 Unused pairing closes after two minutes. A paired session keeps monitoring alive after you close the PC tab.
 
-**OLED TV?** In **Wall view**, the board shifts one pixel per minute and dims after five quiet minutes. A moving status display starts after 15 minutes by default, even during a print. Input, alerts, job changes and lost connections wake the board. Use the moon icon to preview, adjust or disable the screensaver. Use full screen and keep your TV’s own protection enabled. The board can’t move browser controls or guarantee against burn-in.
+**OLED TV?** In **Auto** and **Wall**, the board shifts one pixel per minute and dims after five quiet minutes. A moving status display starts after 15 minutes by default, even during a print. Input, alerts, job changes and lost connections wake the board. Use the moon icon to preview, adjust or disable the screensaver. Use full screen and keep your TV’s own protection enabled. The board can’t move browser controls or guarantee against burn-in.
 
 ## Common questions
 
@@ -148,4 +155,4 @@ Node tests run offline. The browser checks use sample data and require Python, P
 
 </details>
 
-Print Circuit is an independent project. It has no affiliation with Bambu Lab.
+Print Circuit is made by [Chamferworks](https://chamferworks.com/). It is an independent project with no affiliation with Bambu Lab.

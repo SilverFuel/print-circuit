@@ -1,58 +1,68 @@
 /* The small meter in the printing badge and the job bar use the same reading. */
 .status.go { position:relative; overflow:hidden }
-.miniTrack { position:absolute; left:0; right:0; bottom:0; height:3px; background:#51847454 }
+.miniTrack { position:absolute; left:6px; right:6px; bottom:0; height:3px; background:#2b5638 }
+.detailHead .miniTrack { left:18px; right:18px }
 .status .miniTrack i { display:block; height:100%; background:var(--mint); border-radius:0; position:relative; overflow:hidden }
-.miniTrack i::after { content:""; position:absolute; inset:0; background:linear-gradient(110deg,transparent 25%,#ffffff77 50%,transparent 75%); animation:progressPass 6s ease-in-out infinite }
+.miniTrack i::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent 25%,#ffffff77 50%,transparent 75%); animation:progressPass 6s ease-in-out infinite }
 .status.paused { animation:caution 3.8s ease-in-out infinite }
 @keyframes caution {
-  0%,100% { background-color:#c69a32; color:#1d1608; box-shadow:0 0 0 0 #ffcb4700 }
-  50% { background-color:#ffdf76; color:#1d1608; box-shadow:0 0 12px 1px #ffcb4738 }
+  0%,100% { background-color:#ffeb00; box-shadow:0 0 0 0 #ffeb0000 }
+  50% { background-color:#fff84e; box-shadow:0 0 12px 1px #ffeb0040 }
 }
 .jobPanel { position:relative }
 .issueEdge { position:absolute; inset:0; pointer-events:none; z-index:1; overflow:visible; border-radius:inherit }
-.issueEdge rect { fill:none; stroke:#ff5967; stroke-width:4; stroke-linecap:round; stroke-dasharray:21 79; animation:trace 6.5s linear infinite }
-.jobPanel:has(.issueEdge) { border-color:#85404a; overflow:hidden }
+.issueEdge rect { fill:none; stroke:#ff2929; stroke-width:4; stroke-linecap:round; stroke-dasharray:21 79; animation:trace 6.5s linear infinite }
+.jobPanel:has(.issueEdge) { border-color:#ff292980; overflow:hidden }
 .jobPanel .issueEdge rect { rx:17px }
 @keyframes trace { to { stroke-dashoffset:-100 } }
-.card:has(.check),.detailGrid:has(.done) { --tone:#cdd6df }
-.card:has(.check) .track i, #detail[data-state=finished] .track i {
-  background:repeating-conic-gradient(#e7ebef 0 25%,#454b56 0 50%) 0 0 / 8px 8px;
+[data-state=failed] .track i::after {
+  content:""; position:absolute; inset:0; background:#ffdbd6; opacity:0;
+  animation:failureFlash 5s ease-in-out infinite;
 }
+@keyframes failureFlash { 0%,86%,100% { opacity:0 } 91% { opacity:.52 } }
+.calm[data-state=failed] .track i::after,.quietMotion [data-state=failed] .track i::after { animation:none }
 :is(.oledSaver,.previewSaver) :is(.runner,.status,.issueEdge rect),
 :is(.oledSaver,.previewSaver) :is(.flag,.track i,.miniTrack i)::after { animation-play-state:paused }
 @media(prefers-reduced-motion:reduce) {
   .issueEdge rect { stroke-dasharray:none; stroke-width:2 }
-  .status.paused { background-color:#ffcf58; color:#241a03 }
 }
 
-/* The badge and the bar share one measured width. The sweep stays inside it. */
+/* Angle the whole meter so even a narrow fill and its highlight follow the ends. */
+.track:not(.off),.miniTrack,.cp-progress { transform:skewX(-22deg); border-radius:0 }
+.cp-progress { margin-inline:1px }
 .track:not(.off){
-  position:relative;isolation:isolate;border-radius:2px;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);
+  position:relative;isolation:isolate;margin-inline:2px;
 }
 .grid .track:not(.off),.jobPanel>.track:not(.off){height:10px}
 .track:not(.off) i{border-radius:0;position:relative;overflow:hidden}
 .track.flow,.track.flow i{background-color:#303940}
-.track.flow i,.status .miniTrack i{background:linear-gradient(90deg,#19ac8c,#50e4b1 75%,#91ffce);box-shadow:inset -2px 0 #edfff8}
+.track.flow i,.status .miniTrack i{background:linear-gradient(90deg,#00a738,#19dc57 75%,#68ff88);box-shadow:inset -2px 0 #eefff1}
 .track.flow::after{
   content:"";position:absolute;inset:0;pointer-events:none;
-  background:repeating-linear-gradient(112deg,transparent 0 16px,#10191c75 16px 18px);
+  background:repeating-linear-gradient(90deg,transparent 0 16px,#10191c75 16px 18px);
 }
-.track.flow i::after{content:"";position:absolute;inset:0;background:linear-gradient(112deg,transparent 32%,#dcfff643 46%,#f6ffffbf 51%,transparent 56%);animation:progressPass 3.2s ease-in-out infinite}
+.track.flow i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 32%,#dcfff643 46%,#f6ffffbf 51%,transparent 56%);animation:progressPass 3.2s ease-in-out infinite}
 @keyframes progressPass{0%,8%{transform:translateX(-90%)}85%,100%{transform:translateX(90%)}}
 .status .miniTrack i::after{animation-duration:3.2s}
 .card:is(:focus-visible,:hover) .flow i::after{animation-duration:1.55s}
-.card[data-state=paused],#detail[data-state=paused] .detailGrid{--tone:var(--gold)}
-.card[data-state=paused].flagged,#detail[data-state=paused] .jobPanel:has(.issueEdge){border-color:#9b762d}
-[data-state=paused] .issueEdge rect{stroke:var(--gold)}
-.card[data-state=paused] .job .issue,[data-state=paused] .issue svg,#detail[data-state=paused] .warning,#detail[data-state=paused] .warning svg{color:var(--gold)}
-#detail[data-state=paused] .warning{border-color:#8d6e2b;background:#302710}
-#detail[data-state=failed] .warning{border-color:#89434b;background:#35191f}
-#detail[data-state=failed] .warning,#detail[data-state=failed] .warning svg,#detail[data-state=failed] .warning p{color:#ffa6af}
-[data-state=paused] .track i{background:repeating-linear-gradient(112deg,#ffd566 0 9px,#dba634 9px 14px)}
-[data-state=failed] .track i{background:repeating-linear-gradient(112deg,#ff5d69 0 9px,#c8354e 9px 14px)}
-.status.check{background:#edf2f5;color:#101518;box-shadow:0 0 0 1px #fff3}
-.status.stop{background:#4c1e29;color:#ff9095}
-.status.paused{background:#ffdb69;color:#241a03}
+.card[data-state=paused],#detail[data-state=paused] .detailGrid{--tone:#ffeb00}
+.card[data-state=paused].flagged,#detail[data-state=paused] .jobPanel:has(.issueEdge){border-color:#ffeb0080}
+[data-state=paused] .issueEdge rect{stroke:#ffeb00}
+.card[data-state=paused] .job .issue,[data-state=paused] .issue svg,#detail[data-state=paused] .warning,#detail[data-state=paused] .warning svg{color:#ffeb00}
+#detail[data-state=paused] .warning{border-color:#ffeb00;background:#161715}
+#detail[data-state=failed] .warning{border-color:#ff2929;background:#181615}
+#detail[data-state=failed] .warning,#detail[data-state=failed] .warning svg,#detail[data-state=failed] .warning p{color:#ff7068}
+[data-state=paused] .track i{background:repeating-linear-gradient(90deg,#ffeb00 0 9px,#fff96b 9px 14px)}
+[data-state=failed] .track i{background:repeating-linear-gradient(90deg,#ff2929 0 9px,#df0909 9px 14px)}
+.status.go{background:#101b13;color:#3dfc71}
+.status.stop{background:#131416;color:#ff605b;box-shadow:0 0 0 1px #ff2929}
+.status.stop .flag{color:#ff2929}
+.status.paused{background:#ffeb00;color:#181700;overflow:hidden;outline:1px solid #ffeb00}
+.status.paused .flag{color:#ffeb00}
+.status.paused .flag::before{
+  content:"";position:absolute;inset:-12px -3px -12px -25px;z-index:-1;
+  background:#12161a;transform:skewX(-6deg);
+}
 .flag::after{animation:waveFlag 1.65s ease-in-out infinite}
 .caution .flag::after{animation-duration:2.4s}
 .stop .flag::after{animation-duration:1.15s}
@@ -65,8 +75,8 @@
   33%{transform:skewY(5deg) scaleX(.88);clip-path:polygon(0 7%,33% 17%,66% 0,100% 15%,100% 100%,66% 82%,33% 99%,0 89%)}
   68%{transform:skewY(-2deg) scaleX(.97);clip-path:polygon(0 5%,33% 12%,66% 17%,100% 0,100% 81%,66% 100%,33% 92%,0 87%)}
 }
-@keyframes failureSignal{0%,100%{background-color:#421822;box-shadow:0 0 0 1px #f7526555}48%{background-color:#7e2134;color:#fff3f5;box-shadow:0 0 12px #e9476040}}
-@keyframes liveSignal{0%,100%{background-color:#15352c}50%{background-color:#215440;color:#a7ffda}}
+@keyframes failureSignal{0%,100%{box-shadow:0 0 0 1px #ff2929}48%{color:#ff8e87;box-shadow:0 0 12px 1px #ff292960,inset 0 0 0 1px #ff2929}}
+@keyframes liveSignal{0%,100%{background-color:#102619}50%{background-color:#124924;color:#8dffa4}}
 .calm :is(.status.paused,.status.stop),.quietMotion :is(.status.paused,.status.stop,.issueEdge rect){animation:none}
 .calm :is(.paused,.stop) .flag::after,.quietMotion :is(.paused,.stop) .flag::after{animation:none}
 .quietMotion .issueEdge rect{stroke-dasharray:none;stroke-width:2}
@@ -74,10 +84,10 @@
 @media(prefers-reduced-motion:reduce){.flag::after{animation:none}}
 
 /* Keep text steady. Only the light behind the artwork changes opacity. */
-:is(.card,#detail):is([data-state=printing],[data-state=idle],[data-state=preparing]){--halo:60 231 164;--cycle:6.4s}
+:is(.card,#detail):is([data-state=printing],[data-state=idle],[data-state=preparing]){--halo:25 220 87;--cycle:6.4s}
 :is(.card,#detail)[data-state=idle]{--cycle:8.4s;--strength:.48}
-.card.flagged,#detail:has(.issueEdge),:is(.card,#detail)[data-state=failed]{--halo:255 55 76;--cycle:3.7s}
-.card.card[data-state=paused],#detail[data-state=paused]{--halo:255 196 46;--cycle:4.9s}
+.card.flagged,#detail:has(.issueEdge),:is(.card,#detail)[data-state=failed]{--halo:255 41 41;--cycle:3.7s}
+.card.card[data-state=paused],#detail[data-state=paused]{--halo:255 235 0;--cycle:4.9s}
 .card::before,#detail .scene::before{
   content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;border-radius:inherit;
   background:radial-gradient(ellipse 74% 98% at 86% 34%,rgb(var(--halo) / .23),rgb(var(--halo) / .085) 48%,transparent 88%);
@@ -96,8 +106,39 @@
 .card.calm:is([data-state=paused],[data-state=failed])::before,
 :is(.quietMotion,#detail.calm) .scene::before,.quietMotion .card.flagged::before{animation:none;opacity:.35}
 :is(.oledSaver,.previewSaver) .card::before{animation-play-state:paused}
-/* Ongoing finish indication, distinct from the one-time transition. */
-[data-state=finished] .track i{animation:finishSweep 8s ease-in-out infinite}
-@keyframes finishSweep{0%,25%{background-position:0 0}75%,100%{background-position:24px 0}}
-.stillFlags [data-state=finished] .track i{animation:none}
-:is(.oledSaver,.previewSaver) [data-state=finished] .track i{animation-play-state:paused}
+/* A checkered finish line stays visible behind the moving gold label. */
+[data-state=finished] {
+  --metal:linear-gradient(110deg,#c29038,#f4cf75 23%,#fff4c8 39%,#e3b859 65%,#f8db8f 87%,#c6953e);
+}
+.card[data-state=finished],#detail[data-state=finished] .detailGrid { --tone:#f0c767 }
+.status.check {
+  background:var(--metal); color:#241804; font-weight:700;
+  box-shadow:inset 0 1px #fff7d8,inset 0 -1px #926820,0 0 0 1px #f3ca7055;
+}
+[data-state=finished] .track:not(.off) {
+  container-type:inline-size; margin-inline:3px; height:16px; max-height:none;
+  font:700 12px/1 var(--speed);
+}
+[data-state=finished] .track.pending,[data-state=finished] .track i {
+  background:linear-gradient(#fff5c229,transparent 50%,#29190240),
+    repeating-conic-gradient(#eac36a 0 25%,#342c1f 0 50%) 0 0 / 16px 100%;
+}
+[data-state=finished] .track::after {
+  content:"FINISHED"; position:absolute; inset:0; margin-inline:auto; width:min(100%,9em);
+  display:grid; place-items:center; letter-spacing:.14em; transform:skewX(11deg);
+  color:#201606; background:var(--metal); box-shadow:0 0 0 2px #261e0e;
+  animation:finishSweep 5.6s ease-in-out infinite;
+}
+.wall.short [data-state=finished] .track { height:12px; font-size:11px }
+.wall.tiny [data-state=finished] .track { height:10px; font-size:10px }
+@media(max-width:950px) {
+  .list [data-state=finished] .track { height:12px; font-size:11px }
+}
+#detail[data-state=finished] .track { height:20px; font-size:13px; margin-inline:4px }
+@keyframes finishSweep {
+  0%,36%,100% { translate:0 }
+  68% { translate:calc(50cqw + 55%); animation-timing-function:step-end }
+  69% { translate:calc(-50cqw - 55%) }
+}
+.stillFlags [data-state=finished] .track::after { animation:none }
+:is(.oledSaver,.previewSaver) [data-state=finished] .track::after { animation-play-state:paused }

@@ -72,13 +72,13 @@
       const panel = el.querySelector('.jobPanel') || el;
       panel.animate([
         { boxShadow:'inset 0 0 0 2px #07090c' },
-        { boxShadow:'inset 0 0 0 2px #e1e6ea, inset 0 0 28px #d6e3ef26',offset:.42 },
+        { boxShadow:'inset 0 0 0 2px #ffe091, inset 0 0 28px #f0c76730',offset:.42 },
         { boxShadow:'inset 0 0 0 2px #07090c' }
       ],{duration:1550,iterations:2,easing:'ease-in-out'});
       el.querySelector('.check')?.animate([
-        {backgroundColor:'#101317',color:'#eef2f5'},
-        {backgroundColor:'#eef2f5',color:'#101317',offset:.42},
-        {backgroundColor:'#101317',color:'#eef2f5'}
+        {boxShadow:'0 0 0 1px #f3ca7055'},
+        {boxShadow:'0 0 12px 2px #f9ce7380',offset:.42},
+        {boxShadow:'0 0 0 1px #f3ca7055'}
       ],{duration:1550,iterations:2,easing:'ease-in-out'});
     }
   }

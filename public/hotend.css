@@ -1,0 +1,34 @@
+/* A temperature comparison belongs to the nozzle, never to the job flag. */
+.thermal{--temp-ink:#b5bfcc}
+.thermal.match{--temp-ink:#71eb98}
+.thermal.low{--temp-ink:#78caff}
+.thermal.high{--temp-ink:#ffb479}
+.thermal.hot b,.thermal.hot svg,.nozzleLine strong{color:var(--temp-ink)}
+.thermal.hot{gap:4px}
+.thermal.hot b:empty,.thermal.hot>span{display:none}
+.grid .thermal.hot>span{display:block;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--temp-ink)}
+.grid .foot{grid-template-columns:minmax(0,max-content) auto 1fr;column-gap:12px}
+.grid .thermal.hot{min-width:0;gap:5px}
+.thermal.hot svg{flex:none}
+.list .foot .thermal.hot{gap:3px}
+.list .foot:has(.thermal){column-gap:8px}
+.wall.short.roomy .card{grid-template-rows:38px minmax(0,1fr) 18px 13px 22px;padding:7px 11px 4px}
+.wall.short.roomy .foot{display:flex;gap:6px;padding:0}
+.wall.short.roomy .foot .part{font-size:12px;gap:3px}
+.wall.short.roomy .foot .part svg{width:14px}
+.wall.short.roomy .filaments i{width:12px}
+.wall.roomy .foot{container:temperatures / inline-size}
+@container temperatures (min-width:320px){
+  .wall.roomy .thermal.hot>span{display:block;color:var(--temp-ink);overflow:hidden;text-overflow:ellipsis;max-width:98px}
+}
+.nozzlePanel{padding:13px 15px;display:grid;gap:6px;margin:0 0 16px;border-radius:10px;background:#101419;border:1px solid #313a43;font-size:13px;color:#c4ced9;font-variant-numeric:tabular-nums}
+.nozzleLine,.nozzleLine b{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.nozzleLine{justify-content:space-between}
+.nozzleLine b{font-size:15px;font-weight:620;color:var(--ink)}
+.nozzleLine strong{font-weight:600}
+.nozzleLine span,.nozzleLine small{color:#b0bcc7;font-size:12px}
+.heatScale{height:5px;margin:6px 1px 7px;background:#313c47;position:relative}
+.heatScale::before,.heatScale::after,.heatScale i{position:absolute;content:"";display:block}
+.heatScale::before{inset:0 calc(100% - var(--to)) 0 var(--from);background:#4e8862}
+.heatScale i{top:-4px;bottom:-4px;width:2px;background:#eceff2}
+.heatScale::after{left:var(--current);top:50%;width:11px;height:11px;border:2px solid #0c1014;transform:translate(-50%,-50%);background:var(--temp-ink);border-radius:50%}
