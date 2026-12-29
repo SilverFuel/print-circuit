@@ -45,6 +45,7 @@ test('a hidden A1 stays out of discovery and totals after reopening with empty o
     assert.deepEqual(sessions.splice(0), visible.map(row => row.serial));
     assert.equal(mon.snapshot(false).devices.length,11);
     assert.equal(mon.snapshot().connectionCheck.title,'11 of 11 connected');
+    assert.deepEqual(mon.snapshot().connectionCheck.counts,{saved:11,rediscovered:0,studio:0,fixed:0,other:0});
     assert.equal(mon.snapshot().warning,'');
     mon.stop();
   }

@@ -31,7 +31,7 @@ function launch(t, prefixes, busy = false) {
     found({ serial: row.serial, ip, name: 'Private bench' }, source);
     sessions.get(row.serial)(reason ? 'disconnected' : 'connected', reason);
   }
-  return { mon, rows, report };
+  return { mon, rows, report, sessions };
 }
 
 function checkPrivacy(check, rows) {
@@ -53,6 +53,7 @@ test('owner sees six connections and five missing addresses with Studio open and
   // No printer has sent telemetry. A verified connection still counts.
   const check = mon.snapshot(true).connectionCheck;
   assert.equal(check.title, '6 of 11 connected');
+  assert.deepEqual(check.counts, {saved:0, rediscovered:6, studio:0, fixed:0, other:0});
   assert.equal(typeof check.advice, 'string');
   assert.ok(Array.isArray(check.lines) && check.lines.every(line => typeof line === 'string'));
   assert.equal(check.rows.length, visible.length);
@@ -79,5 +80,28 @@ test('connection check distinguishes refused access from a failed identity check
   assert.equal(check.rows.find(row => row.label === 'H2S').state, 'Identity check failed');
   assert.equal(check.rows.length, 3);
   assert.ok(check.rows.every(row => row.connected === false));
+  assert.deepEqual(check.counts, {saved:0, rediscovered:0, studio:0, fixed:0, other:0});
   checkPrivacy(check, rows);
+});
+
+test('address totals follow connected printers, ignoring repeat replies, failures and edits that keep the same connection', t => {
+  const {mon,rows,report,sessions} = launch(t, ['31B','093','00M','26A','26A','26A','039']);
+  const counts = () => mon.snapshot().connectionCheck.counts;
+  const prefs = (index,manual='',hidden=false) => ({id:rows[index].id,manual,hidden,alias:''});
+  report(rows[0],'direct');
+  report(rows[0],'1990');
+  report(rows[1],'2021');
+  report(rows[2],'1990');
+  report(rows[3],'studio');
+  mon.configure([prefs(4,'192.168.77.24')]);
+  assert.deepEqual(counts(), {saved:0, rediscovered:3, studio:1, fixed:0, other:0});
+  sessions.get(rows[4].serial)('connected','');
+  assert.deepEqual(counts(), {saved:0, rediscovered:3, studio:1, fixed:1, other:0});
+  mon.configure([prefs(0,'192.168.77.20')]);
+  assert.equal(counts().rediscovered,3);
+  assert.match(mon.snapshot().connectionCheck.rows.find(r=>r.label===rows[0].label).detail,/^Direct reply/);
+  sessions.get(rows[2].serial)('disconnected','Printer connection timed out.');
+  mon.configure([prefs(1,'',true)]);
+  assert.deepEqual(counts(), {saved:0, rediscovered:1, studio:1, fixed:1, other:0});
+  checkPrivacy(mon.snapshot().connectionCheck,rows);
 });

@@ -494,7 +494,10 @@ function render(){
     (window.CircuitRecords?.leaders(ctx)||'')+'<span class="rankLog">Failure log '+ico('right',15)+'</span></button>');
   ticker();
   const signal='<span class="signal '+(sample||lost?'amber':live?'green':'muted')+'"><i></i>'+online+'</span>';
-  update($('signal'),connectionReport()?'<button data-do="connections" title="Check printer connections" aria-label="'+online+' · Check printer connections">'+signal+'</button>':signal);
+  const report=connectionReport(), sources=addressSummary(report);
+  const hint='Check printer connections'+(sources?' · '+sources:'');
+  update($('signal'),report?'<button data-do="connections" title="'+esc(hint)+'" aria-label="'+online+' · '+esc(hint)+'">'+signal+
+    (sources?'<small>'+esc(addressSummary(report,true))+'</small>':'')+'</button>':signal);
   updateConnections();
   const canExpand=document.fullscreenEnabled;
   update($('tools'),(sample&&owner?action('real','Exit preview','primary'):!sample&&owner&&!data.enabled&&data.devices.length?action('start','Start monitoring','primary'):'')+
@@ -562,6 +565,20 @@ function aboutLinks(){
 function connectionReport(){
   return !sample&&!lost&&actual?.owner&&actual.enabled?actual.connectionCheck:null;
 }
+function addressSummary(report,compact=false){
+  if(!report?.counts)return '';
+  const {saved,rediscovered,studio,fixed,other}=report.counts;
+  const parts=[saved+' saved IP'+(saved===1?'':'s'),rediscovered+' rediscovered'];
+  if(compact){
+    const extra=studio+fixed+other;
+    if(extra)parts.push(extra+' other');
+  }else{
+    if(studio)parts.push(studio+' from Studio');
+    if(fixed)parts.push(fixed+' fixed IP'+(fixed===1?'':'s'));
+    if(other)parts.push(other+' unknown source'+(other===1?'':'s'));
+  }
+  return parts.join(' · ');
+}
 function updateConnections(){
   const panel=$('connectionCheck');
   if(!panel)return;
@@ -573,9 +590,11 @@ function updateConnections(){
     $('checkFallback').hidden=true;
     $('checkResult').textContent='';
     $('connectionTitle').textContent='';
+    $('connectionSources').textContent='';
     return;
   }
   $('connectionTitle').textContent=report.title;
+  $('connectionSources').textContent=addressSummary(report);
   update($('connectionBody'),'<p>'+esc(report.advice)+'</p><div class="netCounts">'+
     report.lines.map(line=>'<div>'+esc(line)+'</div>').join('')+'</div>'+
     report.rows.map(row=>'<div class="netRow"><b>'+esc(row.label)+'</b><div><strong class="'+(row.connected?'netGood':'netPending')+'">'+
@@ -585,7 +604,7 @@ async function copyConnectionReport(){
   const report=connectionReport();
   if(!report)return;
   const result=$('checkResult'),fallback=$('checkFallback');
-  const text=['Print Circuit 0.2.6 · '+report.title,report.advice,...report.lines,
+  const text=['Print Circuit 0.2.7 · '+report.title,addressSummary(report),report.advice,...report.lines,
     ...report.rows.map(r=>r.label+' — '+r.state+' · '+r.detail)].join('\n');
   fallback.hidden=true;
   try{
@@ -605,7 +624,8 @@ function settings(expand=false){
   modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer and choose <b>Save changes</b> to hide it and stop monitoring it on this computer.</p><p id="ipHint">Leave Local IP blank. Print Circuit automatically finds your printers and remembers verified addresses, even with Studio open. Enter an IP only to use a fixed address.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
   if(connectionReport()){
     $('modal').querySelector('.setting').insertAdjacentHTML('afterend',
-      '<details id="connectionCheck"'+(expand?' open':'')+'><summary>Connection check <span id="connectionTitle"></span></summary>'+
+      '<details id="connectionCheck"'+(expand?' open':'')+'><summary>Connection check <span id="connectionTitle"></span>'+
+      '<span id="connectionSources"></span></summary>'+
       '<div class="copyCheck">'+action('copyCheck','Copy report')+
       '<span id="checkResult" role="status">No names, addresses, serials or access codes. Nothing is sent.</span></div>'+
       '<textarea hidden readonly id="checkFallback" aria-label="Connection report"></textarea>'+

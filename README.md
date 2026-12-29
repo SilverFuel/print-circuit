@@ -154,6 +154,8 @@ Restart Print Circuit after adding printers in Studio. A generic printer picture
 
 Click the **connected count** at the top of the board or open **Settings → Connection check**. Leave Studio running. The check updates while you watch and lists missing printers first.
 
+The line under the connected count shows how the current connections were made. **Saved IPs** used an address Print Circuit remembered. **Rediscovered** used a direct network reply or a printer announcement. Click the count for a breakdown of **other** connections, including Bambu Studio and fixed addresses. Each connected printer counts once, even if it replies many times. Hidden, disconnected and still-connecting printers don’t count toward these totals.
+
 - **No address yet** means Print Circuit hasn’t found a usable address. Zero direct replies means no valid direct answers reached the app. Some printers only send announcements.
 - **Printer unreachable** or **Connection timed out** means the app tried an address. Check the network and any fixed address in Settings.
 - **Identity check failed** means the printer’s certificate could not be verified. **Access refused** means the printer rejected the login. Check the printer in Studio.

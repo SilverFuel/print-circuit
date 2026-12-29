@@ -86,6 +86,7 @@ test('first launch with Studio using UDP 2021 discovers a known printer and reme
   assert.equal(first.snapshot().devices[0].foundIP, undefined);
   sessions[0].onStatus('connected', '');
   assert.match(check().rows[0].detail,/Direct reply/);
+  assert.deepEqual(check().counts,{saved:0,rediscovered:1,studio:0,fixed:0,other:0});
   assert.ok(!JSON.stringify(check()).includes(ip));
   const { id, foundIP } = first.snapshot().devices[0];
   assert.equal(foundIP, ip);
@@ -99,6 +100,9 @@ test('first launch with Studio using UDP 2021 discovers a known printer and reme
 
   const second = launch();
   assert.match(second.snapshot().connectionCheck.rows[0].detail,/Remembered address/);
+  assert.equal(second.snapshot().connectionCheck.counts.saved,0);
+  sessions[1].onStatus('connected','');
+  assert.deepEqual(second.snapshot().connectionCheck.counts,{saved:1,rediscovered:0,studio:0,fixed:0,other:0});
   assert.equal(sockets.length, socketCount, 'restart should try the verified address first');
   assert.deepEqual(sessions.map(s => [s.serial, s.ip]), [[serial, ip], [serial, ip]]);
 });

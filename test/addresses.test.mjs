@@ -38,7 +38,7 @@ function launch(t,addressFile,devices=[],inventory=rows.slice(0,1)) {
   mon.start();
   function find(ip=home,row=rows[0],name='North desk') {
     assert.ok(announce);
-    announce({ip,name,serial:row.serial});
+    announce({ip,name,serial:row.serial},'1990');
   }
   const connect=(i=0)=>sessions[i].onStatus('connected','');
   const state=()=>mon.snapshot(true);
@@ -80,8 +80,10 @@ test('a failed saved address resumes discovery and only a verified replacement s
   assert.equal(b.starts(),1);
   b.find(moved);
   assert.equal(b.sessions[1].ip,moved);
+  assert.deepEqual(b.state().connectionCheck.counts,{saved:0,rediscovered:0,studio:0,fixed:0,other:0});
   assert.equal(JSON.parse(readFileSync(file))[rows[0].id].ip,home);
   b.connect(1);
+  assert.deepEqual(b.state().connectionCheck.counts,{saved:0,rediscovered:1,studio:0,fixed:0,other:0});
   assert.equal(b.state().warning,'');
   b.mon.stop();
   const c=launch(t,file);

@@ -131,6 +131,9 @@ export class Monitor {
     }
     const ip=d.manual || d.automatic;
     if(!ip) {d.status='searching';return;}
+    // Editing a fixed IP to match a live connection doesn't reconnect it.
+    // Keep the source that actually supplied this attempt's address.
+    d.connectionSource=d.manual?'fixed':d.source;
     const generation=d.generation;
     d.telemetry=new Telemetry(d.row.model);
     d.stop=this.transport.subscribe({

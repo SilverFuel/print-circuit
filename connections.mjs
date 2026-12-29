@@ -1,8 +1,12 @@
 // Owner-only connection check. Keep counters for this monitoring session.
 // Never use raw network messages, OS errors, user labels or addresses in a report.
 const sources = new Map([
-  ['direct','Direct reply'], ['2021','Announcement on UDP 2021'], ['1990','Announcement on UDP 1990'],
-  ['saved','Remembered address'], ['studio','Studio address'], ['fixed','Fixed address']
+  ['direct', {label:'Direct reply', group:'rediscovered'}],
+  ['2021', {label:'Announcement on UDP 2021', group:'rediscovered'}],
+  ['1990', {label:'Announcement on UDP 1990', group:'rediscovered'}],
+  ['saved', {label:'Remembered address', group:'saved'}],
+  ['studio', {label:'Studio address', group:'studio'}],
+  ['fixed', {label:'Fixed address', group:'fixed'}]
 ]);
 
 export function failure(reason) {
@@ -16,13 +20,14 @@ export function failure(reason) {
   return 'Connection lost';
 }
 
-function row(device) {
+function row(device, counts) {
   // parseStudio creates this label from the model table and an optional number.
   const label = device.row.label;
   const connected = device.status === 'connected';
-  const source = sources.get(device.manual ? 'fixed' : device.source);
-  let state, detail = source || 'Address found';
+  const source = sources.get(device.connectionSource);
+  let state, detail = source?.label || 'Address found';
   if (connected) {
+    counts[source?.group ?? 'other']++;
     state = 'Connected';
     if (device.telemetry?.readingAt == null) detail += ' · Waiting for a reading';
   } else if (device.status === 'disconnected') {
@@ -64,7 +69,9 @@ export class ConnectionCheck {
   }
 
   snapshot(devices, active) {
-    const rows = devices.filter(d => !d.hidden).map(row).sort((a,b) => a.connected - b.connected);
+    // Count current connections once, independently of repeated network replies.
+    const counts = {saved:0, rediscovered:0, studio:0, fixed:0, other:0};
+    const rows = devices.filter(d => !d.hidden).map(d => row(d, counts)).sort((a,b) => a.connected - b.connected);
     const connected = rows.filter(r => r.connected).length;
     const title = connected + ' of ' + rows.length + ' connected';
     const lines = [];
@@ -95,6 +102,6 @@ export class ConnectionCheck {
     else if (rows.some(r => r.state === 'Access refused')) advice = 'The printer answered. Check its saved access code in Studio.';
     else if (rows.some(r => r.state === 'Identity check failed')) advice = 'Check for an outdated fixed address. Print Circuit could not verify the printer.';
     else advice = 'Addresses found. Print Circuit will keep trying to connect.';
-    return {title, advice, lines, rows};
+    return {title, counts, advice, lines, rows};
   }
 }
