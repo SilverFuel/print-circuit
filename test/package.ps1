@@ -39,6 +39,16 @@ try {
         [IO.Path]::GetDirectoryName($target) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and
         [IO.Path]::GetFileName($target) -match '^Print Circuit test [a-f0-9]{32}$' -and
         !((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        Remove-Item -LiteralPath $target -Force -Recurse
+        # The runner can hold node.exe briefly after the child exits.
+        # Only retry a sharing violation. A persistent lock still fails the test.
+        for ($attempt = 1; $attempt -le 10; $attempt++) {
+            try {
+                Remove-Item -LiteralPath $target -Force -Recurse -ErrorAction Stop
+                break
+            } catch [IO.IOException] {
+                if (($_.Exception.HResult -band 0xffff) -ne 32 -or $attempt -eq 10) { throw }
+                Start-Sleep -Milliseconds 300
+            }
+        }
     }
 }

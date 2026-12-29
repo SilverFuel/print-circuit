@@ -77,6 +77,14 @@ with tempfile.TemporaryDirectory(prefix="Print Circuit – Mac ") as temp:
                     raise
             assert process.returncode == 0, process.returncode
         stopped()
+    # Exercise the .app through Launch Services, as Finder does. Closing stdin
+    # quits the isolated check after the packaged server reports ready.
+    marker = folder / 'launch.txt'
+    marker.touch()
+    run('/usr/bin/open', '-n', '-W', '--stdin', '/dev/null', '--stdout', marker,
+        app, '--args', '--self-test')
+    assert marker.read_bytes() == b'READY\n', 'Launch Services did not start the dashboard'
+    stopped()
     # Neither startup nor shutdown may change the signed app bundle.
     run('codesign', '--verify', '--deep', '--strict', '--all-architectures', app)
-    print('First start, WebKit, Quit and relaunch passed on', arch)
+    print('First start, WebKit, Quit, relaunch and Launch Services passed on', arch)
