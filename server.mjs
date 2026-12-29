@@ -4,6 +4,7 @@ import {networkInterfaces} from 'node:os';
 import {randomInt,randomBytes} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {readStudio} from './studio.mjs';
+import {artworkFile,copyArtwork} from './launcher/artwork.mjs';
 import {Monitor,localIP} from './monitor.mjs';
 
 const mime={js:'text/javascript',css:'text/css',html:'text/html',png:'image/png',svg:'image/svg+xml'};
@@ -29,7 +30,10 @@ function staticFile(url,res) {
   const path=url==='/' ? '/index.html' : url;
   if(!/^\/(index\.html|(?:app|sample|search|alerts|notices|order|oled|help|store)\.js|(?:style|board)\.css|(?:motion|workshop|planner|supplies|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
   try{
-    const bytes=readFileSync(new URL('./public'+path,import.meta.url));
+    const file=path.startsWith('/images/') ? artworkFile(path.slice('/images/'.length,-4)) :
+      new URL('./public'+path,import.meta.url);
+    if (!file) return send(res,404,{});
+    const bytes=readFileSync(file);
     send(res,200,bytes,mime[path.split('.').pop()]);
   } catch {send(res,404,{});}
 }
@@ -192,7 +196,7 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   if(process.argv.includes('--browser')){
-    try { (await import('./launcher/artwork.mjs')).copyArtwork(); }
+    try { copyArtwork(); }
     catch { console.warn('Using the built-in printer picture.'); }
   }
   const app=createApp(undefined,process.argv.includes('--browser')?60000:0,process.argv.includes('--monitor'));
@@ -200,11 +204,19 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const address='http://127.0.0.1:'+port;
   try {
     await app.listen(port);
-    console.log('Print Circuit  |  '+address+'\nKeep this window open to monitor printers. Close it to stop.');
+    if(process.argv.includes('--parent-pipe')){
+      // The Mac launcher keeps stdin open. Stop even if it is force-quit.
+      process.stdin.once('end',()=>app.close());
+      process.stdin.resume();
+      process.stdin.unref?.();
+      process.stdout.write('READY\n');
+    }else{
+      console.log('Print Circuit  |  '+address+'\nKeep this window open to monitor printers. Close it to stop.');
+    }
     process.on('SIGINT',()=>app.close());
     process.on('SIGTERM',()=>app.close());
   } catch(e) {
-    console.error(e.code==='EADDRINUSE'?'Print Circuit port already in use. Check '+address:'Unable to open Print Circuit on this PC.');
+    console.error(e.code==='EADDRINUSE'?'Print Circuit port already in use. Check '+address:'Unable to open Print Circuit on this computer.');
     process.exitCode=1;
   }
 }

@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { studioPaths } from '../studio.mjs'
 import { Telemetry } from '../telemetry.mjs'
 
 const packed = (current, target) => target * 65536 + current
@@ -83,7 +85,7 @@ test('diagnostics persist until each source clears', () => {
 
 test('decode first relevant HMS and prefer active print error, with a code-only fallback', () => {
   const sensor = new Telemetry('H3C')
-  const hasStudio = existsSync('C:/Program Files/Bambu Studio/resources/hms/hms_en_32X.json')
+  const hasStudio = existsSync(join(studioPaths().resources, 'hms', 'hms_en_32X.json'))
   const progress = { attr: 0x0c000300, code: 0x0003000b }
   const heatbed = { attr: 0x03000100, code: 0x00010007, message: 'ignored' }
   sensor.ingest({ print: { hms: [progress, heatbed, { attr: 8, code: 254 }] } })

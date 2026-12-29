@@ -26,17 +26,8 @@ if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $expected) {
 
 # No recursive folder copies. Local settings, certificates, Studio artwork
 # and test fixtures are deliberately outside the distribution.
-$files = @(
-    'server.mjs','studio.mjs','monitor.mjs','telemetry.mjs','lan.mjs','LICENSE.md',
-    'launcher/artwork.mjs','launcher/check.mjs',
-    'public/index.html','public/mark.svg','public/printer.svg','public/board.css','public/style.css'
-)
-foreach ($name in 'alerts','app','help','notices','oled','order','sample','search','store') {
-    $files += "public/$name.js"
-}
-foreach ($name in 'care','hotend','motion','planner','records','supplies','workshop') {
-    $files += "public/$name.js","public/$name.css"
-}
+$files = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'files.txt'))
+$files += 'launcher/check.mjs'
 
 function Add-BundleFile([string]$Name, [IO.Stream]$Stream) {
     try {

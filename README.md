@@ -4,27 +4,43 @@ See which Bambu Lab printer finishes next and which one needs a hand. Give each 
 
 **Free for personal, noncommercial use.** Businesses and organizations need a paid license before use. [Request a quote from Chamferworks](https://chamferworks.com/#faq) or [read the short license](LICENSE.md). Keep your paid invoice. There are no activation keys or license check-ins.
 
-## Get started on Windows (64-bit)
+## Get started
+
+Node.js is included on Mac and Windows. The dashboard opens in your default browser.
+
+### Mac · Apple Silicon and Intel
+
+1. [Download Print Circuit for Mac](https://github.com/SilverFuel/print-circuit/releases/latest/download/PrintCircuit-Mac.zip). Both chip types use the same file. You need macOS 13.5 or newer.
+2. Double-click the ZIP if your browser hasn't unpacked it. Double-click **Print Circuit**. You can keep the app in Applications.
+3. If macOS asks for **Local Network** access, allow it so Print Circuit can find your printers.
+
+**First launch** — This build has a local signature only. It has no Apple Developer ID or notarization, so macOS may block it. See [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445). Only proceed if you trust the source and have verified the download.
+
+Click the Dock icon to open the board again. Choose **Quit Print Circuit** from the Dock to stop the app and disconnect shared screens.
+
+### Windows · 64-bit
 
 1. [Download PrintCircuit.exe](https://github.com/SilverFuel/print-circuit/releases/latest/download/PrintCircuit.exe).
 2. Double-click **PrintCircuit.exe**. The board opens in your default browser.
 
-Node.js is included. Keep the file wherever you like and double-click it again next time.
+Keep the file wherever you like and double-click it again next time.
 
-**For live printers**, use a Windows PC on the same private network as your printers. Print Circuit reads the printers saved in [Bambu Studio](https://bambulab.com/en/download/studio). If the list is empty, open each printer in Studio’s **Device** tab and select **Check again** in Print Circuit. You can leave Bambu Handy connected. Print Circuit only listens.
+### Connect your printers
+
+Use a Mac or Windows PC on the same private network as your printers. Print Circuit reads the printers saved in [Bambu Studio](https://bambulab.com/en/download/studio) on that computer. On Mac, keep Bambu Studio in Applications. If the list is empty, open each printer in Studio’s **Device** tab and select **Check again** in Print Circuit. You can leave Bambu Handy connected. Print Circuit only listens.
 
 **Just looking?** Choose **Try the sample room** on the welcome screen or **Settings → Sample preview** on the board. **Exit preview** takes you back to your printers.
 
 ![Print Circuit in wall view with sample jobs, a paused printer and the next finish](docs/preview.png)
 
-The preview uses made-up jobs. On your PC, the app uses printer pictures from Bambu Studio when available.
+The preview uses made-up jobs. The live board uses printer pictures from Bambu Studio when available.
 
 ## Make it yours
 
 - **Settings** lets you rename printers, add locations and uncheck printers you don’t want monitored. **Save changes** keeps these preferences in your browser and leaves Studio unchanged.
 - **Arrange** lets you drag printers or tap one to pick a numbered position. Select **Done** to finish. **My order** restores your layout after sorting.
 - **Auto** fits the printers to your screen. On short screens, it trades photos for compact rows. Choose **Grid**, **List** or **Wall** for a different view. Tap **All printers** to fit the board again.
-- **On a tablet**, use the blue menu to filter printers. Tap the trophy for the leaderboard or the arrow beside **Next finish** for the full list. On shared screens, shop records stay on the main PC.
+- **On a tablet**, use the blue menu to filter printers. Tap the trophy for the leaderboard or the arrow beside **Next finish** for the full list. On shared screens, shop records stay on the main computer.
 - Search by name, model, location, job, material or status. Try “done,” “stuck” or “offline.” Search also handles common typos.
 - **Next finish** highlights the first printer due to finish in green. Select any name in the finish order to see the job, or use the arrow to see all estimates.
 - **Leaderboard** shows up to ten printers ranked by success rate. Select the row for the full standings, job counts and failure log. A printer gets its first score after the board sees a job run and finish or fail.
@@ -39,13 +55,13 @@ The average uses distinct readings seen in this tab over the last five minutes o
 
 1. Select the **bell**. Mute a printer, turn everything off, or choose failures, pauses, errors and other notices. You can hide either scrolling strip and switch off the animated outline.
 2. Select **×** on a strip to dismiss the current alerts without a pop-up. To dismiss one, select **Alerts** and then **Dismiss** next to that printer. The card still shows the real job status. A new problem can alert you again.
-3. For desktop alerts, choose **Enable desktop alerts** on the PC, pick the types you want and leave the dashboard open. Print Circuit groups new problems, limits repeats and stays quiet for routine finishes.
+3. For desktop alerts, choose **Enable desktop alerts** on your computer, pick the types you want and leave the dashboard open. Print Circuit groups new problems, limits repeats and stays quiet for routine finishes.
 
 Try the sample to see the difference. **Luna** is paused, **Neptune** has a blocked nozzle, and **Carbon** has finished.
 
 ## Open the Workshop
 
-Select the toolbox on your PC. You can try all six tools with sample data first.
+Select the toolbox on your computer. You can try all six tools with sample data first.
 
 | Tool | What you can do |
 | --- | --- |
@@ -56,7 +72,7 @@ Select the toolbox on your PC. You can try all six tools with sample data first.
 | Leaderboard | Compare success rates and time online. Select a printer to see which jobs failed, when and why. Export results to CSV. Only runs tracked through a finish or failure count toward the score. |
 | Service | See total hours and when the meter was last read. Set reminders by date or printing hours, log the work and export a service record. |
 
-These records stay in this browser on this PC. Sample records stay separate. Clearing site data removes your records. Other screens only get the dashboard. The planner reads estimates locally and never uploads a file or starts a print.
+These records stay in this browser on this computer. Sample records stay separate. Clearing site data removes your records. Other screens only get the dashboard. The planner reads estimates locally and never uploads a file or starts a print.
 
 ### Fix a warning
 
@@ -92,11 +108,11 @@ Under **Service → Add schedule**, check the guide for your model. Some tasks d
 
 Sharing starts off. Use a trusted private network because the local HTTP link is unencrypted. Paired screens can see printer names, locations, jobs and status. They can’t control printers or change monitoring settings.
 
-1. On the PC, select **Open on another screen → Start sharing**.
+1. On your Mac or PC, select **Open on another screen → Start sharing**.
 2. Open the displayed address on the other screen and enter the single-use six-digit code within two minutes. Use **New code** for another screen.
 3. Choose **Stop sharing** to disconnect all screens.
 
-Unused pairing closes after two minutes. A paired session keeps monitoring alive after you close the PC tab.
+Unused pairing closes after two minutes. A paired session keeps monitoring alive after you close the main tab.
 
 **OLED TV?** In **Auto** and **Wall**, the board shifts one pixel per minute and dims after five quiet minutes. A moving status display starts after 15 minutes by default, even during a print. Input, alerts, job changes and lost connections wake the board. Use the moon icon to preview, adjust or disable the screensaver. Use full screen and keep your TV’s own protection enabled. The board can’t move browser controls or guarantee against burn-in.
 
@@ -104,7 +120,7 @@ Unused pairing closes after two minutes. A paired session keeps monitoring alive
 
 **I downloaded a ZIP. Where's the app?**
 
-GitHub's **Code → Download ZIP** gives you the source files. [Get the Windows app here](https://github.com/SilverFuel/print-circuit/releases/latest/download/PrintCircuit.exe). Windows may hide the .exe extension.
+Open **PrintCircuit-Mac.zip** on Mac or **PrintCircuit.exe** on Windows. If you see folders called `public` and `launcher`, you downloaded the source code. [Choose the app for your computer](#get-started).
 
 **Why does Windows say “Unknown publisher”?**
 
@@ -112,7 +128,7 @@ The app is unsigned. Download it from the [official releases](https://github.com
 
 **How do I update it?**
 
-Stop sharing, close the board and wait a minute for the old copy to finish. Download and open the new file. Use the same browser profile to keep your local records. Print Circuit stores its runtime and bundled licenses under `%LOCALAPPDATA%\Print Circuit`. It does not install Node.js system-wide.
+Stop sharing. On Mac, quit Print Circuit from the Dock. On Windows, close the board and wait a minute for the old copy to finish. Download and open the new file. Use the same computer and browser profile to keep your local records. The runtime and licenses are inside the Mac app or under `%LOCALAPPDATA%\Print Circuit` on Windows.
 
 **Do I need LAN Only mode?**
 
@@ -132,14 +148,14 @@ Check power and network access. Restart Print Circuit after adding printers in S
 
 **How do I stop monitoring?**
 
-**Settings → Stop** stops listening and disconnects shared screens immediately. Without sharing, the launcher closes about a minute after the last PC tab closes.
+**Settings → Stop** stops listening and disconnects shared screens immediately. Without sharing, the launcher closes about a minute after the last local tab closes.
 
 <details>
 <summary>Developer setup, checks and project files</summary>
 
 ### Run from source
 
-For the source ZIP, extract the folder, install [Node.js LTS for Windows x64](https://nodejs.org/en/download) in the default folder and double-click **Start Print Circuit.cmd**. Open `public/index.html` directly to try the sample without Node.js.
+On Windows, extract the source ZIP, install [Node.js LTS for Windows x64](https://nodejs.org/en/download) in the default folder and double-click **Start Print Circuit.cmd**. Open `public/index.html` directly to try the sample without Node.js.
 
 The Windows launcher uses the 64-bit .NET Framework 4.x C# compiler and Node.js 24 or newer. Run `node launcher/build.mjs` to build `Printroom.exe` and copy available model images from Studio. Add `--rebuild` to replace the launcher. No npm install is needed.
 
@@ -147,6 +163,12 @@ The launcher waits for the first local browser tab to apply saved printer prefer
 
 1. For manual startup, run `node server.mjs`, open [the local board](http://127.0.0.1:49731/) and select **Start monitoring**. Use `node server.mjs --monitor` for immediate discovery before browser preferences load.
 2. Press Ctrl+C to stop the server.
+
+### Build the Mac download
+
+On a Mac with Xcode command line tools, run `bash launcher/macos/build.sh`. It checks both [official Node.js archives](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt), builds a universal Swift launcher and packages the shared files listed in `launcher/files.txt`. The output is `dist/PrintCircuit-Mac.zip`. Its ad hoc signature checks the bundle's integrity only.
+
+Run `python3 test/macos/package.py "$(uname -m)"` to test the ZIP with an isolated home folder and native WebKit. GitHub tests the very same ZIP on Apple Silicon and Intel. To run from source on a Mac with Node.js 24, run `node server.mjs` in the project directory and open the local address it prints. Keep private exclusions for the packaged Mac app in `~/Library/Application Support/Print Circuit/retired.json`.
 
 ### Build the Windows download
 
@@ -173,7 +195,7 @@ Node tests run offline. The browser checks use sample data and require Python, P
 | `public/` | Dashboard in `app.js`, preview in `sample.js`, plus `order.js`, `alerts.js`, `notices.js`, `oled.js` and `motion.js` |
 | `public/` styles | Responsive layout in `style.css`, `board.css` and `motion.css` |
 | Workshop | `public/workshop.js` handles navigation and local storage. Planner, supplies, care and records each have a script and stylesheet. `help.js` and `store.js` hold external links. |
-| `launcher/`, `test/` | Windows launcher source and verification scripts |
+| `launcher/`, `test/` | Mac and Windows launchers, build tools and checks |
 
 </details>
 

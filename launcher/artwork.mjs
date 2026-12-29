@@ -2,6 +2,7 @@
 import {copyFileSync,existsSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {studioPaths} from '../studio.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const images = join(root, 'public/images');
@@ -11,15 +12,25 @@ const models = {
   X1:'', X1C:'x1c', X1E:'x1e', X2D:'N6'
 };
 
-export function copyArtwork() {
-  const artwork = join(process.env.ProgramFiles || 'C:/Program Files', 'Bambu Studio/resources/images');
-  if (!existsSync(artwork)) return;
+// A Mac app bundle must stay intact. Read only known model pictures directly
+// from Studio there. Windows keeps its local copies for offline file previews.
+function source(name,resources) {
+  const filename = name === 'A2L' ? 'printer_preview_N9.png' :
+    name === 'X1' ? 'printer_thumbnail_png.png' : 'printer_thumbnail_'+models[name]+'_png.png';
+  return join(resources,'images',filename);
+}
+
+export function artworkFile(name,paths=studioPaths()) {
+  if (!Object.hasOwn(models,name)) return null;
+  return paths.mac ? source(name,paths.resources) : join(images,name+'.png');
+}
+
+export function copyArtwork(paths=studioPaths()) {
+  if (paths.mac || !existsSync(join(paths.resources,'images'))) return;
   mkdirSync(images, {recursive:true});
-  for (const [name,model] of Object.entries(models)) {
-    const target = join(images, name+'.png');
-    const filename = name === 'A2L' ? 'printer_preview_N9.png' :
-      name === 'X1' ? 'printer_thumbnail_png.png' : 'printer_thumbnail_'+model+'_png.png';
-    const src = join(artwork, filename);
+  for (const name of Object.keys(models)) {
+    const target = artworkFile(name,paths);
+    const src = source(name,paths.resources);
     if (!existsSync(target) && existsSync(src)) copyFileSync(src,target);
   }
 }

@@ -1,4 +1,5 @@
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
+import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 
@@ -32,15 +33,33 @@ export function parseStudio(text, retired = new Set()) {
   });
 }
 
-export function readStudio() {
+// Only look in standard install locations. The dashboard and printer reports
+// cannot supply a certificate path or change the Studio installation.
+export function studioPaths({platform=process.platform,env=process.env,applications='/Applications'}={}) {
+  const mac=platform==='darwin';
+  let profile=env.APPDATA, resources=join(env.ProgramFiles || 'C:/Program Files','Bambu Studio','resources');
+  if(mac){
+    const home=env.HOME || homedir();
+    profile=join(home,'Library','Application Support');
+    const bundles=[applications,join(home,'Applications')].flatMap(dir=>
+      ['BambuStudio.app','Bambu Studio.app'].map(name=>join(dir,name,'Contents','Resources')));
+    resources=bundles.find(dir=>existsSync(join(dir,'cert','printer.cer'))) ?? bundles[0];
+  }
+  return {
+    mac, resources,
+    config:profile && join(profile,'BambuStudio','BambuStudio.conf'),
+    retired:env.PRINT_CIRCUIT_DATA?join(env.PRINT_CIRCUIT_DATA,'retired.json'):new URL('./retired.json',import.meta.url),
+  };
+}
+
+export function readStudio(paths=studioPaths()) {
   let rows = [], ca = '', warning = '';
+  const computer=paths.mac?'Mac':'PC';
   // A new installation has no local exclusions. Never ignore a broken list.
   let retired = new Set();
   try {
     // A release unpacks to a versioned directory. Keep exclusions across updates.
-    const path=process.env.PRINT_CIRCUIT_DATA?join(process.env.PRINT_CIRCUIT_DATA,'retired.json'):
-      new URL('./retired.json',import.meta.url);
-    const ids=JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''));
+    const ids=JSON.parse(readFileSync(paths.retired,'utf8').replace(/^\uFEFF/,''));
     if (!Array.isArray(ids) || !ids.every(id=>typeof id==='string'&&/^[0-9a-f]{18}$/.test(id))) throw Error();
     retired=new Set(ids);
   } catch (error) {
@@ -49,17 +68,17 @@ export function readStudio() {
     }
   }
   try {
-    rows=parseStudio(readFileSync(join(process.env.APPDATA,'BambuStudio','BambuStudio.conf'),'utf8'),retired);
-    if (!rows.length) warning = 'Bambu Studio has no saved printers on this PC.';
+    rows=parseStudio(readFileSync(paths.config,'utf8'),retired);
+    if (!rows.length) warning = 'Bambu Studio has no saved printers on this '+computer+'.';
   } catch {
-    warning = 'Print Circuit couldn’t find a readable Bambu Studio profile on this PC.';
+    warning = 'Print Circuit couldn’t find a readable Bambu Studio profile on this '+computer+'.';
   }
   try {
-    ca = readFileSync(join(process.env.ProgramFiles || 'C:/Program Files','Bambu Studio','resources','cert','printer.cer'),'utf8');
+    ca = readFileSync(join(paths.resources,'cert','printer.cer'),'utf8');
     if (!ca.includes('BEGIN CERTIFICATE')) throw Error();
   } catch {
     ca = '';
-    warning ||= 'Bambu Studio’s printer certificates are unavailable. Check the Studio installation on this PC.';
+    warning ||= 'Bambu Studio’s printer certificates are unavailable. Check the Studio installation on this '+computer+'.';
   }
   return {rows,ca,warning};
 }

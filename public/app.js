@@ -339,7 +339,7 @@ function renderOverview(){
   if(!fleet.classList.contains(layout)||fleet.classList.contains('auto')!==(layout==='auto'))fleet.className=layout==='auto'?'auto wall':layout;
   if(!sample&&actual?.owner&&!actual.devices.length){
     update(fleet,'<div class="blank setup"><img src="mark.svg" alt="" width="44" height="44"><h2>Connect your first printer</h2>'+
-      '<p>Open the <b>Device</b> tab in Bambu Studio on this PC. Once you see your printers there, come back and select <b>Check again</b>.</p>'+
+      '<p>Open the <b>Device</b> tab in Bambu Studio on this computer. Once you see your printers there, come back and select <b>Check again</b>.</p>'+
       '<div>'+action('recheck','Check again','primary')+action('preview','Try the sample room')+'</div>'+
       '<a href="https://bambulab.com/en/download/studio" target="_blank" rel="noopener noreferrer">Get Bambu Studio ↗</a></div>');
     return;
@@ -503,7 +503,7 @@ function render(){
     (owner&&!sample&&data.enabled?iconButton('share','screen','Open on another screen'):'')+
     (canExpand?iconButton('full',document.fullscreenElement?'shrink':'expand',document.fullscreenElement?'Exit full screen':'Full screen'):'')+
     (owner&&!sample?iconButton('settings','gear','Settings'):sample&&!owner?iconButton('about','gear','About this preview'):''));
-  const msg=lost&&!sample?'Lost connection to Print Circuit. Make sure the server is open on your PC.':data.warning;
+  const msg=lost&&!sample?'Lost connection to Print Circuit. Check that the app is running on your computer.':data.warning;
   update($('notice'),msg?'<div class="warning">'+ico('warn')+esc(msg)+'</div>':'');
   $('pair').hidden=true;
   $('overview').hidden=!!pick;
@@ -601,7 +601,7 @@ function desktopSettings(){
   const enabled=alerts.enabled(),blocked=window.Notification?.permission==='denied',prefs=rules().settings;
   const check=(id,name)=>'<label class="noticeSetting">'+name+'<input type="checkbox" data-notice="'+id+'" '+(prefs[id]?'checked':'')+'></label>';
   const desktop=sample?'Sample settings are separate. Desktop notifications are off in this preview.':
-    !actual?.owner?'Desktop notifications are only available on the host PC.':
+    !actual?.owner?'Desktop notifications are available on the computer running Print Circuit.':
     !alerts.supported()?'This browser does not support desktop notifications.':
     blocked?'Desktop alerts are blocked by your browser.':
     'New pauses, failures and blocking errors only. No sounds or completion reminders. Keep a tab open.'+
@@ -656,13 +656,13 @@ function sharing(){
   const addr=actual.addresses||[];
   modal('Open on another screen','<div class="dialogBody"><p>Use a trusted private Wi-Fi network. A paired screen can see printer names, locations, job names and status. This local HTTP link is unencrypted. It cannot change settings or control printers.</p>'+
    (sh?'<div class="pairbox"><p>1. Open this address on the other screen.</p><b>'+esc(sh.url)+'</b><p>2. Enter this single-use code within two minutes.</p><strong id="pairPin">'+esc(sh.pin||'Expired')+'</strong><p id="paired">'+sh.paired+' paired</p></div>':'')+
-   (addr.length?'<label class="network">PC address<select id="address">'+addr.map(a=>'<option '+(sh?.url.includes('//'+a+':')?'selected':'')+'>'+esc(a)+'</option>').join('')+'</select></label>':'<p>No local Wi-Fi or Ethernet address found.</p>')+
+   (addr.length?'<label class="network">Local address<select id="address">'+addr.map(a=>'<option '+(sh?.url.includes('//'+a+':')?'selected':'')+'>'+esc(a)+'</option>').join('')+'</select></label>':'<p>No local Wi-Fi or Ethernet address found.</p>')+
    '<p>Sharing keeps the server running even if you close this tab. Choose Stop sharing to disconnect all screens. If no screen pairs within two minutes, sharing stops automatically.</p></div><div class="dialogFoot">'+(sh?action('unshare','Stop sharing','link'):'')+(addr.length?action('shareStart',sh?'New code':'Start sharing','primary'):'')+'</div>');
 }
 async function api(path,data){
   const r=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{'X-Printroom':'1',...(data?{'Content-Type':'application/json'}:{}),...(pairKey?{'X-Screen':pairKey}:{})},body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(5000)});
   if(r.status===401)throw Error('pair');
-  if(!r.ok)throw Error(path==='pair'?'Code expired or incorrect. Get a new code on the PC.':'Check the IP address and try again.');
+  if(!r.ok)throw Error(path==='pair'?'Code expired or incorrect. Get a new code on the main dashboard.':'Check the IP address and try again.');
   return r.json();
 }
 // Remote screens must not keep showing private details after a disconnect,
@@ -691,7 +691,7 @@ function pairing(){
   }
   clearSharedView();
   $('pair').hidden=false;
-  update($('pair'),'<form id="pairForm" class="panel"><h2>Pair this screen</h2><p>Enter the six-digit code shown in Print Circuit on your PC.</p><input id="code" aria-label="Pairing code" placeholder="000000" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code" required><button class="btn primary">Connect</button><p role="alert" id="pairMsg"></p></form>');
+  update($('pair'),'<form id="pairForm" class="panel"><h2>Pair this screen</h2><p>Enter the six-digit code shown on your main dashboard.</p><input id="code" aria-label="Pairing code" placeholder="000000" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code" required><button class="btn primary">Connect</button><p role="alert" id="pairMsg"></p></form>');
 }
 let seq=0,windowConnection;
 function syncWindow(result){
@@ -747,8 +747,8 @@ async function poll(){
     lost=true;
     if(actual?.owner===false || pairKey){
       clearSharedView();
-      update($('notice'),'<div class="warning">Screen disconnected. Reconnecting automatically. If sharing stopped, open the new address shown on the PC.</div>');
-    }else if(actual){observeShop();render();}else update($('notice'),'<div class="warning">Waiting for Print Circuit. Open Print Circuit on the PC.</div>');
+      update($('notice'),'<div class="warning">Screen disconnected. Reconnecting automatically. If sharing stopped, open the new address shown on the main dashboard.</div>');
+    }else if(actual){observeShop();render();}else update($('notice'),'<div class="warning">Waiting for Print Circuit. Open the app on your computer.</div>');
   }
 }
 
@@ -799,7 +799,7 @@ async function doAction(a) {
     case 'close':$('modal').close();render();break;
     case 'preview':case 'real':$('modal').close();sample=a==='preview';reset();select(null);break;
     case 'about':
-      modal('Sample preview','<div class="dialogBody"><p>These printers, jobs and readings are fictional. For your own printers, open <b>PrintCircuit.exe</b> on your Windows PC.</p></div>');
+      modal('Sample preview','<div class="dialogBody"><p>These printers, jobs and readings are fictional. For your own printers, open <b>Print Circuit</b> on your Mac or Windows PC.</p></div>');
       aboutLinks();
       break;
     case 'share':sharing();break;

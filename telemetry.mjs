@@ -2,6 +2,8 @@
 // are deltas, so the absence of a field is different from an explicit zero.
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { join } from 'node:path'
+import { studioPaths } from './studio.mjs'
 
 const states = new Map([
   ['RUNNING', 'printing'], ['PAUSE', 'paused'], ['IDLE', 'idle'],
@@ -29,7 +31,7 @@ function dictionary(id) {
   if (dictionaries.has(id)) return dictionaries.get(id)
   const entries = new Map()
   try {
-    const file = 'C:/Program Files/Bambu Studio/resources/hms/hms_en_' + id + '.json'
+    const file = join(studioPaths().resources, 'hms', 'hms_en_' + id + '.json')
     const { data } = JSON.parse(readFileSync(file, 'utf8'))
     for (const section of [data.device_hms, data.device_error]) {
       for (const { ecode, intro } of rows(section?.en)) {
