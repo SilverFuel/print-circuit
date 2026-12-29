@@ -52,6 +52,41 @@ test('passive discovery trusts only the private datagram source and valid announ
   assert.deepEqual(sends, []);
 });
 
+test('discovery retries group membership, isolates errors and cancels all retries on stop', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let attempts = 0, joins = 0;
+  const sockets = [], warnings = [];
+  t.mock.method(dgram, 'createSocket', () => {
+    attempts++;
+    if (attempts === 1) throw Object.assign(Error(serial), { code: 'EPERM' });
+    const socket = Object.assign(new EventEmitter(), {
+      bind(port, host, ready) { this.port = port; ready(); },
+      addMembership() { if (++joins === 1) throw Error(serial); },
+      close() { this.closed = true; },
+      send() { assert.fail('No discovery requests'); }
+    });
+    sockets.push(socket);
+    return socket;
+  });
+  const stop = discover(assert.fail, (message, port) => warnings.push({ message, port }));
+  t.after(stop);
+  assert.match(warnings[0].message, /denied|blocked/);
+  assert.match(warnings[1].message, /broadcasts/);
+  assert.ok(!JSON.stringify(warnings).includes(serial));
+  t.mock.timers.tick(5000);
+  assert.deepEqual(sockets.map(s => s.port), [1990, 2021]);
+  assert.equal(joins, 3);
+  assert.deepEqual(warnings.slice(2).map(w => w.message), ['', '']);
+  assert.deepEqual(warnings.slice(2).map(w => w.port).sort(), [1990, 2021]);
+  sockets[0].emit('error', Error(serial));
+  sockets[0].emit('error', Error(serial));
+  assert.equal(warnings.length, 5);
+  stop();
+  t.mock.timers.tick(60000);
+  assert.equal(attempts, 3);
+  assert.ok(sockets.every(s => s.closed));
+});
+
 function fakePrinter(t, options = {}) {
   const reports = [], statuses = [], writes = [];
   const socket = Object.assign(new EventEmitter(), {

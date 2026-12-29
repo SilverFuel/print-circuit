@@ -22,23 +22,39 @@ export class Monitor {
     this.studio = studio;
     this.transport=transport;
     this.devices=studio.rows.map(row=>({row, status:'saved', automatic:'', manual:'', alias:'', location:'', hidden:false, failures:0, discoveredName:''}));
-    this.alerts=new Set();
+    this.alerts=new Map();
     this.enabled=false;
   }
 
   start() {
     if (this.enabled || this.studio.warning) return;
     this.enabled=true;
+    for(const d of this.devices) if(!d.hidden && d.status==='saved') this.connect(d);
+    this.syncDiscovery();
+  }
+
+  // Release both ports for other apps once every visible printer is accounted
+  // for. A dropped automatic connection starts discovery again.
+  syncDiscovery() {
+    if(!this.enabled || !this.devices.some(d=>!d.hidden && !d.manual && d.status!=='connected')) {
+      this.stopDiscovery?.();
+      this.stopDiscovery=null;
+      this.alerts.clear();
+      return;
+    }
+    if(this.stopDiscovery)return;
     this.stopDiscovery=this.transport.discover(({serial,ip,name})=>{
       const d=this.devices.find(p=>p.row.serial===serial);
-      if(!this.enabled || !d || d.hidden || !localIP(ip))return;
+      if(!this.enabled || !d || d.hidden || d.manual || !localIP(ip))return;
       if (d.status==='connected' || d.status==='connecting') return;
       d.announcedName=name;
       if (ip===d.automatic) return;
       d.automatic=ip;
-      if (!d.manual) this.connect(d);
-    },msg=>this.alerts.add(msg));
-    for(const d of this.devices) if(!d.hidden && d.status==='saved') this.connect(d);
+      this.connect(d);
+    },(msg,port)=>{
+      if(msg)this.alerts.set(port,msg);
+      else this.alerts.delete(port);
+    });
   }
 
   disconnect(d) {
@@ -79,15 +95,14 @@ export class Monitor {
           d.retry=setTimeout(()=>this.connect(d),delay);
           d.retry.unref();
         }
+        if(this.enabled && !d.manual && (status==='connected'||status==='disconnected'))this.syncDiscovery();
       }
     });
   }
 
   stop() {
     this.enabled=false;
-    this.stopDiscovery?.();
-    this.stopDiscovery=null;
-    this.alerts.clear();
+    this.syncDiscovery();
     for (const d of this.devices) {
       this.disconnect(d);
       d.automatic='';
@@ -105,10 +120,13 @@ export class Monitor {
       return {d, alias:alias.trim(),manual,hidden,location:location.trim()};
     });
     for(const {d,alias,manual,hidden,location} of clean) {
-      const changed=d.manual!==manual || d.hidden!==hidden;
+      // Saving the verified address shouldn't discard a live partial report.
+      const sameConnection=d.status==='connected' && (d.manual||d.automatic)===(manual||d.automatic);
+      const changed=d.hidden!==hidden || (d.manual!==manual && !sameConnection);
       Object.assign(d,{alias,manual,hidden,location});
       if(changed) {d.failures=0;this.connect(d);}
     }
+    this.syncDiscovery();
   }
 
   snapshot(owner=true,now=Date.now()) {
@@ -143,10 +161,12 @@ export class Monitor {
         id:d.row.id,model:d.row.model,name:d.alias || d.discoveredName || d.row.label,location:d.location,
         connection,age,reason:d.reason||'',
         ...(owner ? {hidden:d.hidden,manual:d.manual,alias:d.alias,original:d.discoveredName || d.row.label}:{}),
+        ...(owner && !d.hidden && !d.manual && d.status==='connected' && localIP(d.automatic)
+          ? {foundIP:d.automatic,foundName:d.discoveredName} : {}),
         ...(lastMeter ? {lastMeter:{...lastMeter}} : {}),
         ...(connection==='live' ? data : {state:'unknown'})
       };
     });
-    return {owner,enabled:this.enabled,warning:this.studio.warning || [...this.alerts].join(' '), devices};
+    return {owner,enabled:this.enabled,warning:this.studio.warning || [...this.alerts.values()].join(' '), devices};
   }
 }

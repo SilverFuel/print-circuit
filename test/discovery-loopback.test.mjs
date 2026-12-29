@@ -1,0 +1,54 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import dgram from 'node:dgram';
+import { EventEmitter, once } from 'node:events';
+import { discover } from '../lan.mjs';
+
+test('a busy discovery port recovers without interrupting the other listener', { timeout: 10000 }, async t => {
+  const host = '127.0.0.1';
+  const createSocket = dgram.createSocket;
+  const blocker = createSocket('udp4');
+  blocker.bind(0, host);
+  await once(blocker, 'listening');
+  const port = blocker.address().port;
+  const attempts = [], errors = [], changes = new EventEmitter();
+  let sends = 0;
+
+  // Exercise native binding with the app's real socket options. Keep everything
+  // on loopback and never join a multicast group or transmit a packet.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(dgram, 'createSocket', options => {
+    const socket = createSocket(options);
+    const bind = socket.bind.bind(socket);
+    socket.bind = (number, _address, ready) => {
+      attempts.push({ number, socket });
+      return bind(number === 2021 ? port : 0, host, ready);
+    };
+    socket.on('error', error => errors.push(error.code));
+    socket.addMembership = () => {};
+    socket.send = () => { sends++; };
+    return socket;
+  });
+  const warning = once(changes, 'update');
+  const stop = discover(assert.fail, (message, number) => changes.emit('update', message, number));
+  t.after(() => {
+    stop();
+    try { blocker.close(); } catch { /* Already released. */ }
+  });
+  const healthy = attempts.find(a => a.number === 1990).socket;
+  const [[message, number]] = await Promise.all([warning, once(healthy, 'listening')]);
+  const address = healthy.address();
+  // Windows can report EACCES for a port held exclusively by another socket.
+  assert.ok(['EADDRINUSE', 'EACCES'].includes(errors[0]));
+  assert.equal(number, 2021);
+  assert.match(message, errors[0] === 'EACCES' ? /busy|access denied/i : /busy/i);
+
+  await new Promise(resolve => blocker.close(resolve));
+  const recovery = once(changes, 'update');
+  t.mock.timers.tick(5000);
+  assert.deepEqual(await recovery, ['', 2021]);
+  assert.deepEqual(attempts.map(a => a.number), [2021, 1990, 2021]);
+  assert.equal(attempts[2].socket.address().port, port);
+  assert.deepEqual(healthy.address(), address);
+  assert.equal(sends, 0);
+});

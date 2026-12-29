@@ -152,6 +152,45 @@ test('preferences, hidden printers and session boundaries',t=>{
   assert.equal(status().job,undefined);
   mon.stop();assert.equal(closed(),2);
 });
+test('a recovered port clears only its warning and saved addresses preserve verified sessions',t=>{
+  let announce, warn, starts=0, stops=0, closed=0;
+  const sessions=[];
+  const mon=new Monitor({rows,warning:'',ca:'test'},{
+    discover(found,onWarning){starts++;announce=found;warn=onWarning;return ()=>stops++;},
+    subscribe(opts){sessions.push(opts);opts.onStatus('connecting','');return ()=>closed++;}
+  });
+  t.after(()=>mon.stop());
+  const pref=rows.map(({id},i)=>({id,hidden:i>0,alias:'',manual:''}));
+  mon.configure(pref);
+  mon.start();
+  warn('busy',2021);warn('blocked',1990);warn('',2021);
+  assert.equal(mon.snapshot().warning,'blocked');
+  const ip='192.168.1.88';
+  announce({serial,ip,name:'North desk'});
+  assert.equal(mon.snapshot().devices[0].foundIP,undefined);
+  sessions[0].onStatus('connected','');
+  sessions[0].onReport({print:{nozzle_temper:23}});
+  assert.equal(mon.snapshot().devices[0].foundIP,ip);
+  assert.equal(mon.snapshot().devices[0].foundName,'North desk');
+  assert(!JSON.stringify(mon.snapshot(false)).includes(ip));
+  assert.equal(stops,1);
+  assert.equal(mon.snapshot().warning,'');
+  mon.configure([{...pref[0],manual:ip}]);
+  assert.equal(closed,0);
+  assert.equal(mon.snapshot().devices[0].nozzle.current,23);
+  assert(!JSON.stringify(mon.snapshot(false)).includes(ip));
+  mon.stop();mon.start();
+  assert.equal(starts,1);
+  assert.equal(sessions[1].ip,ip);
+  mon.configure(pref);
+  assert.equal(starts,2);
+  announce({serial,ip});
+  sessions[2].onStatus('connected','');
+  assert.equal(stops,2);
+  sessions[2].onStatus('disconnected','Lost connection');
+  assert.equal(starts,3);
+  assert.equal(mon.snapshot().devices[0].foundIP,undefined);
+});
 test('locations are trimmed, validated, preserved by older clients and shared only for visible printers',t=>{
   const {mon,status}=setup(t);
   const pref={id:rows[0].id,hidden:false,alias:'Room',manual:''};

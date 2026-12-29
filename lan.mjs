@@ -40,36 +40,79 @@ function announcement(data, ip) {
     model: label(fields.get('devmodel.bambu.com')) };
 }
 
-export function discover(onFound, onError) {
-  const sockets = new Set();
-  function close(socket) {
-    if (!sockets.delete(socket)) return;
-    try { socket.close(); } catch { /* May have failed before binding. */ }
+function discoveryWarning(port, error, multicast) {
+  const prefix = 'UDP ' + port;
+  if (error?.code === 'EACCES' || error?.code === 'EPERM') {
+    if (process.platform === 'win32') {
+      return prefix + ' may be busy or blocked. Check other printer apps and network permissions. Retrying automatically.';
+    }
+    const help = process.platform === 'darwin'
+      ? 'Check System Settings → Privacy & Security → Local Network for Print Circuit.'
+      : 'Check local network permissions for Print Circuit.';
+    return prefix + ' access denied. ' + help + ' Retrying automatically.';
   }
-  for (const port of [2021, 1990]) {
+  if (!multicast && error?.code === 'EADDRINUSE') {
+    return prefix + ' is busy. If printers are missing, finish any transfers and quit other printer apps. Retrying automatically.';
+  }
+  return prefix + (multicast ? ' is receiving broadcasts only.' : ' is unavailable.') +
+    ' Retrying automatically. You can also enter a Local IP in Settings.';
+}
+
+// One blocked port must not interrupt the other listener or any live session.
+function listen(port, onFound, onWarning) {
+  let current, timer, stopped = false, warning = '';
+  function report(message) {
+    if (message === warning) return;
+    warning = message;
+    onWarning(message, port);
+  }
+  function close() {
+    clearTimeout(timer);
+    const socket = current;
+    current = null;
+    try { socket?.close(); } catch { /* May have failed before binding. */ }
+  }
+  function retry(error, next) {
+    timer = setTimeout(next, 5000);
+    timer.unref();
+    report(discoveryWarning(port, error, next !== bind));
+  }
+  function bind() {
+    if (stopped) return;
     let socket;
-    const failed = () => {
-      if (socket && !sockets.has(socket)) return;
-      close(socket);
-      onError(`Cannot listen on UDP port ${port}. You can still enter a printer manually.`);
-    };
+    function failed(error) {
+      if (stopped || current !== socket) return;
+      close();
+      retry(error, bind);
+    }
+    function join() {
+      if (stopped || current !== socket) return;
+      // Keep accepting LAN broadcasts if the multicast join needs a retry.
+      try { socket.addMembership('239.255.255.250'); }
+      catch (error) { retry(error, join); return; }
+      report('');
+    }
     try {
-      socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-      sockets.add(socket);
+      socket = current = dgram.createSocket({ type: 'udp4', reuseAddr: true });
       socket.on('error', failed);
       socket.on('message', (data, peer) => {
-        if (!sockets.has(socket)) return;
+        if (current !== socket) return;
         const info = announcement(data, peer.address);
         if (info) onFound(info);
       });
-      socket.bind(port, '0.0.0.0', () => {
-        if (!sockets.has(socket)) return;
-        try { socket.addMembership('239.255.255.250'); }
-        catch { onError('Multicast unavailable. Listening for local broadcasts only.'); }
-      });
-    } catch { failed(); }
+      socket.bind(port, '0.0.0.0', join);
+    } catch (error) {
+      if (socket) failed(error);
+      else retry(error, bind);
+    }
   }
-  return () => { for (const socket of sockets) close(socket); };
+  bind();
+  return () => { stopped = true; close(); };
+}
+
+export function discover(onFound, onWarning) {
+  const stops = [2021, 1990].map(port => listen(port, onFound, onWarning));
+  return () => { for (const stop of stops) stop(); };
 }
 
 // Listen only. The sole outgoing packets are CONNECT, SUBSCRIBE and PINGREQ.

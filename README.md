@@ -14,7 +14,7 @@ Node.js is included on Mac and Windows. The dashboard opens in your default brow
 2. Double-click the ZIP if your browser hasn't unpacked it. Double-click **Print Circuit**. You can keep the app in Applications.
 3. If macOS asks for **Local Network** access, allow it so Print Circuit can find your printers.
 
-**First launch** — This build has a local signature only. It has no Apple Developer ID or notarization, so macOS may block it. See [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445). Only proceed if you trust the source and have verified the download.
+**First launch** — This build has a local signature only. It has no Apple Developer ID or notarization, so macOS may block it. If you trust the source, verified the download and macOS says it can't verify the developer, try opening the app once. Then go to **System Settings → Privacy & Security → Open Anyway** and confirm. Stop if macOS reports damage or malware. See [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445).
 
 Click the Dock icon to open the board again. Choose **Quit Print Circuit** from the Dock to stop the app and disconnect shared screens.
 
@@ -145,6 +145,14 @@ Print Circuit only shows what the printer sends. A missing AMS weight, tag or se
 **What if a printer is missing?**
 
 Check power and network access. Restart Print Circuit after adding printers in Studio. For **Not found**, try **Settings → Local IP**. A generic printer picture just means Studio’s model artwork was unavailable.
+
+**Some printers connect, but I see a UDP warning.**
+
+1. If the port is busy, let any file transfers finish. Quit other printer apps such as Bambu Studio or OrcaSlicer (**⌘Q** on Mac). Leave Print Circuit open. It retries every five seconds and keeps listening to connected printers.
+2. If access is denied on Mac, check [System Settings → Privacy & Security → Local Network](https://support.apple.com/guide/mac-help/mchla4f49138/mac). Allow Print Circuit if listed.
+3. Give the printers time to announce themselves. In **Settings**, uncheck any returned printers. To keep the addresses of connected printers, choose **Use found IPs → Save changes**. You can reopen Studio. Saved addresses work even if discovery is busy. If your router changes an address, clear that **Local IP** and save to use automatic discovery again.
+
+**Connected** with **Job unknown** means the printer has connected but hasn't reported its job yet. It doesn't need another IP.
 
 **How do I stop monitoring?**
 
