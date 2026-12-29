@@ -50,14 +50,16 @@ final class Check: NSObject, WKNavigationDelegate {
     }
 }
 
-let app = NSApplication.shared
-app.setActivationPolicy(.prohibited)
-let check = Check()
-let config = WKWebViewConfiguration()
-config.websiteDataStore = .nonPersistent()
-let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800), configuration: config)
-web.navigationDelegate = check
-DispatchQueue.main.asyncAfter(deadline: .now() + 30) { fail("Timed out waiting for \(steps[check.step].0)") }
-web.load(URLRequest(url: address))
-app.run()
-fail("WebKit stopped before the last check")
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    let check = Check()
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800), configuration: config)
+    web.navigationDelegate = check
+    DispatchQueue.main.asyncAfter(deadline: .now() + 30) { fail("Timed out waiting for \(steps[check.step].0)") }
+    web.load(URLRequest(url: address))
+    withExtendedLifetime((web, check)) { app.run() }
+    fail("WebKit stopped before the last check")
+}
