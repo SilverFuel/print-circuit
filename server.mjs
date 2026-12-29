@@ -164,7 +164,7 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
           case '/api/initialize':
             if(data.instance!==instance)return send(res,409,{});
             if(needsPreferences){
-              monitor.configure(data.devices);
+              monitor.configure(data.devices,{restore:true});
               needsPreferences=false;
               if(autoStart && idleMs)monitor.start();
             }
@@ -177,7 +177,10 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
           default:return send(res,404,{});
         }
         send(res,200,{ok:true});
-      }catch{send(res,400,{error:'Check your settings and try again.'});}
+      }catch(error){
+        if(error.cause==='visibility')return send(res,503,{error:'Could not save printer visibility on this computer.'});
+        send(res,400,{error:'Check your settings and try again.'});
+      }
     };
   }
   // Prefer the adapter that actually received the printers' announcements.

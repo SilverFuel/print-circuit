@@ -1,4 +1,4 @@
-import {AddressBook,localIP} from './addresses.mjs';
+import {AddressBook,Visibility,localIP} from './addresses.mjs';
 import {ConnectionCheck, failure} from './connections.mjs';
 import {discover, subscribe} from './lan.mjs';
 import {Telemetry} from './telemetry.mjs';
@@ -19,13 +19,15 @@ export class Monitor {
     this.studio = studio;
     this.transport=transport;
     this.addresses=new AddressBook(!studio.warning && studio.addressFile,studio.rows);
-    this.devices=studio.rows.map(row=>({row, studioIP:row.studioIP, status:'saved', automatic:'', manual:'', alias:'', location:'', hidden:false, failures:0, discoveredName:''}));
+    this.visibility=new Visibility(studio.visibilityFile);
+    this.devices=studio.rows.map(row=>({row, studioIP:row.studioIP, status:'saved', automatic:'', manual:'', alias:'', location:'',
+      hidden:this.visibility.entries.get(row.id)??false, failures:0, discoveredName:''}));
     this.alerts=new Map();
     this.enabled=false;
   }
 
   start() {
-    if (this.enabled || this.studio.warning) return;
+    if (this.enabled || this.studio.warning || this.visibility.unreadable) return;
     this.enabled=true;
     this.check=new ConnectionCheck();
     this.refreshStudio();
@@ -186,7 +188,7 @@ export class Monitor {
     }
   }
 
-  configure(changes) {
+  configure(changes,{restore=false}={}) {
     if(!Array.isArray(changes) || changes.length>this.devices.length) throw Error('Invalid list');
     const clean=changes.map(({id,alias,manual,hidden,location})=>{
       const d=this.devices.find(p=>p.row.id===id);
@@ -195,6 +197,14 @@ export class Monitor {
       if(typeof location!=='string'||location.length>48||/[\p{Cc}\p{Cf}]/u.test(location))throw Error('Invalid location');
       return {d, alias:alias.trim(),manual,hidden,location:location.trim()};
     });
+    if(new Set(clean.map(entry=>entry.d)).size!==clean.length)throw Error('Duplicate printer');
+    // If the saved choices are unreadable, wait for the owner to review the
+    // entire list. A browser launch must never replace a damaged file.
+    if(this.visibility.unreadable && (restore || clean.length!==this.devices.length)) {
+      if(restore)return;
+      throw Error('Review printer visibility.',{cause:'visibility'});
+    }
+    this.visibility.apply(clean,restore);
     for(const {d,alias,manual,hidden,location} of clean) {
       // Saving the verified address shouldn't discard a live partial report.
       const sameConnection=d.status==='connected' && (d.manual||d.automatic)===(manual||d.automatic);
@@ -249,6 +259,8 @@ export class Monitor {
       };
     });
     const warnings=[...this.alerts.values()];
+    if(owner && this.visibility.unreadable)warnings.push('Could not read saved printer choices. Review the list in Settings, save changes, then start monitoring.');
+    if(owner && this.visibility.importFailed)warnings.push('Hidden printers were restored from this browser. Print Circuit could not save those choices on this computer. Try Save changes in Settings.');
     if(owner && this.enabled && this.addresses.warning)warnings.push(this.addresses.warning);
     const state={owner,enabled:this.enabled,warning:this.studio.warning || warnings.join(' '), devices};
     if(owner && this.enabled)state.connectionCheck=this.check.snapshot(this.devices,!!this.stopDiscovery);

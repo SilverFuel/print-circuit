@@ -174,8 +174,10 @@ test('address storage is outside the app and shared by updates on each platform'
   for(const platform of ['darwin','win32']) {
     const env={HOME:data,LOCALAPPDATA:data,PRINT_CIRCUIT_DATA:join(data,'app-data')};
     assert.equal(studioPaths({platform,env}).addressFile,join(data,'app-data','addresses.local.json'));
+    assert.equal(studioPaths({platform,env}).visibilityFile,join(data,'app-data','visibility.local.json'));
     delete env.PRINT_CIRCUIT_DATA;
     const parent=platform==='darwin'?join(data,'Library','Application Support'):data;
     assert.equal(studioPaths({platform,env}).addressFile,join(parent,'Print Circuit','addresses.local.json'));
+    assert.equal(studioPaths({platform,env}).visibilityFile,join(parent,'Print Circuit','visibility.local.json'));
   }
 });

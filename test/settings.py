@@ -48,6 +48,25 @@ with sync_playwright() as p:
     assert [d['manual'] for d in prefs] == expected and prefs[3]['hidden']
     assert [d['alias'] for d in prefs] == ['', '', '', '', '', 'Keep this edit']
     assert all('foundIP' not in d for d in prefs)
+    # An app storage error must leave the user's choices open for retry.
+    page.locator('#tools [data-do=settings]').tap()
+    rows.first.locator('input').first.uncheck()
+    page.evaluate("""() => {
+      window.okSave=window.fetch;
+      window.fetch=async ()=>new Response('{}',{status:503});
+    }""")
+    page.locator('#modal [data-do=save]').tap()
+    expect(page.locator('#dialogError')).to_contain_text('not saved')
+    expect(rows.first.locator('input').first).not_to_be_checked()
+    assert page.evaluate("()=>JSON.parse(localStorage.getItem('pr-printers'))") == prefs
+    # Saving the visibility choice still succeeds when browser storage is full.
+    page.evaluate("""() => {
+      window.fetch=window.okSave;
+      Storage.prototype.setItem=()=>{throw Error('Storage full')};
+    }""")
+    page.locator('#modal [data-do=save]').tap()
+    expect(page.locator('#toast')).to_contain_text('Visibility saved on this computer')
+    assert page.evaluate('()=>window.saved[0].hidden')
     assert not errors, errors
     browser.close()
     print('Automatic addresses stay automatic after saving names, fixed IPs and hidden printers.')

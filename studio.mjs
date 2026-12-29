@@ -54,6 +54,7 @@ export function studioPaths({platform=process.platform,env=process.env,applicati
   return {
     mac, resources,
     addressFile:data && join(data,'addresses.local.json'),
+    visibilityFile:data && join(data,'visibility.local.json'),
     config:profile && join(profile,'BambuStudio','BambuStudio.conf'),
     retired:env.PRINT_CIRCUIT_DATA?join(env.PRINT_CIRCUIT_DATA,'retired.json'):new URL('./retired.json',import.meta.url),
   };
@@ -114,5 +115,5 @@ export function readStudio(paths=studioPaths()) {
     ca = '';
     warning ||= 'Bambu Studio’s printer certificates are unavailable. Check the Studio installation on this '+computer+'.';
   }
-  return {rows,ca,warning,addressFile:paths.addressFile,updatedIPs};
+  return {rows,ca,warning,addressFile:paths.addressFile,visibilityFile:paths.visibilityFile,updatedIPs};
 }

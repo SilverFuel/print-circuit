@@ -42,7 +42,7 @@ const iconButton=(action,icon,title,extra='')=>'<button class="icon" data-do="'+
 const action=(id,label,cls='')=>'<button class="btn '+cls+'" data-do="'+id+'">'+label+'</button>';
 function update(el,html){if(el.source!==html){el.innerHTML=html;el.source=html;}}
 function get(key){try{return localStorage.getItem('pr-'+key)}catch{return null}}
-function save(key,v){try{localStorage.setItem('pr-'+key,v)}catch{}}
+function save(key,v){try{localStorage.setItem('pr-'+key,v);return true;}catch{return false;}}
 const views={auto:'Auto · Fit all printers',grid:'Grid view',list:'List view',wall:'Wall view · Fit to screen'};
 let layout=['grid','wall','list'].includes(get('fit-layout'))?get('fit-layout'):'auto', filter='all', selection=null, actual=null, sample=location.protocol==='file:', lost=false, pairKey=sessionKey(), restoreScroll=0, lastFocus=null;
 const fitted=()=>layout==='auto'||layout==='wall';
@@ -585,7 +585,7 @@ async function copyConnectionReport(){
   const report=connectionReport();
   if(!report)return;
   const result=$('checkResult'),fallback=$('checkFallback');
-  const text=['Print Circuit 0.2.5 · '+report.title,report.advice,...report.lines,
+  const text=['Print Circuit 0.2.6 · '+report.title,report.advice,...report.lines,
     ...report.rows.map(r=>r.label+' — '+r.state+' · '+r.detail)].join('\n');
   fallback.hidden=true;
   try{
@@ -602,7 +602,7 @@ function settings(expand=false){
     '<input type="text" maxlength="48" placeholder="'+esc(d.original)+'" aria-label="Display name for '+esc(d.original)+'" value="'+esc(d.alias)+'">'+
     '<input type="text" maxlength="48" placeholder="Location" aria-label="Location for '+esc(d.original)+'" value="'+esc(d.location)+'">'+
     '<input maxlength="15" inputmode="decimal" aria-label="IP address for '+esc(d.original)+'" value="'+esc(d.manual)+'" aria-describedby="ipHint" placeholder="'+esc(d.foundIP||'Auto')+'"></div>').join('');
-  modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer to hide it and stop monitoring it.</p><p id="ipHint">Leave Local IP blank. Print Circuit automatically finds your printers and remembers verified addresses, even with Studio open. Enter an IP only to use a fixed address.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
+  modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer and choose <b>Save changes</b> to hide it and stop monitoring it on this computer.</p><p id="ipHint">Leave Local IP blank. Print Circuit automatically finds your printers and remembers verified addresses, even with Studio open. Enter an IP only to use a fixed address.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
   if(connectionReport()){
     $('modal').querySelector('.setting').insertAdjacentHTML('afterend',
       '<details id="connectionCheck"'+(expand?' open':'')+'><summary>Connection check <span id="connectionTitle"></span></summary>'+
@@ -623,10 +623,10 @@ function editLocation(){
 }
 async function saveDevices(devices){
   await api('settings',{devices});
-  save('printers',JSON.stringify(devices));
+  const saved=save('printers',JSON.stringify(devices));
   $('modal').close();await poll();
   if(selection&&!visible().some(d=>d.id===selection))select(null);
-  message('Printer preferences saved on this browser.');
+  message(saved?'Printer settings saved.':'Visibility saved on this computer. The browser could not save names, locations or fixed addresses.');
 }
 function arrange(){
   $('order').value='default';save('order','default');
@@ -712,6 +712,7 @@ function sharing(){
 async function api(path,data){
   const r=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{'X-Printroom':'1',...(data?{'Content-Type':'application/json'}:{}),...(pairKey?{'X-Screen':pairKey}:{})},body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(5000)});
   if(r.status===401)throw Error('pair');
+  if(r.status===503&&path==='settings')throw Error('Printer settings were not saved. Check that Print Circuit can write to its data folder and try again.');
   if(!r.ok)throw Error(path==='pair'?'Code expired or incorrect. Get a new code on the main dashboard.':'Check the IP address and try again.');
   return r.json();
 }

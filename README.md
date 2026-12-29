@@ -41,7 +41,7 @@ The preview uses made-up jobs. The live board uses printer pictures from Bambu S
 
 ## Make it yours
 
-- **Settings** lets you rename printers, add locations and uncheck printers you don’t want monitored. **Save changes** keeps these preferences in your browser and leaves Studio unchanged.
+- **Settings** lets you rename printers, add locations and uncheck printers you don’t want monitored. Choose **Save changes**. Print Circuit remembers which printers to hide on this computer, even if you switch browsers. Names, locations and fixed addresses stay in your browser. Studio stays unchanged.
 - **Arrange** lets you drag printers or tap one to pick a numbered position. Select **Done** to finish. **My order** restores your layout after sorting.
 - **Auto** fits the printers to your screen. On short screens, it trades photos for compact rows. Choose **Grid**, **List** or **Wall** for a different view. Tap **All printers** to fit the board again.
 - **On a tablet**, use the blue menu to filter printers. Tap the trophy for the leaderboard or the arrow beside **Next finish** for the full list. On shared screens, shop records stay on the main computer.
@@ -170,6 +170,8 @@ Choose **Copy report** to share the results. It includes models, connection stat
 **Where are the addresses saved?**
 
 Print Circuit remembers the last verified automatic address and printer name in `addresses.local.json` under `~/Library/Application Support/Print Circuit` on Mac or `%LOCALAPPDATA%\Print Circuit` on Windows. This file stays on the computer and contains no access codes. Hiding a printer removes its automatic address. Uncheck returned printers under **Settings → Save changes**.
+
+The same folder holds `visibility.local.json`. It contains only printer ID hashes and show or hide choices. When upgrading, open Print Circuit in your usual browser once to import hidden printers. To bring one back, check its box in **Settings** and choose **Save changes**. A printer that stops responding stays visible until you choose to hide it.
 
 Fixed addresses take priority. Otherwise Print Circuit tries the last address it verified, then Studio’s saved address if available. It checks the printer’s certificate before sending its access code and waits for a successful connection before remembering the address. It never edits Studio’s files.
 
