@@ -79,7 +79,8 @@ export class Monitor {
     },(msg,port)=>{
       if(msg)this.alerts.set(port,msg);
       else this.alerts.delete(port);
-    });
+    },()=>this.devices.some(d=>!d.hidden && !d.manual &&
+      (d.status==='searching' || d.status==='disconnected')));
   }
 
   disconnect(d) {

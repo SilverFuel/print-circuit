@@ -29,6 +29,8 @@ with sync_playwright() as p:
     rows = page.locator('#edits [data-row]')
     expect(rows).to_have_count(6)
     expect(page.locator('#ipHint')).to_contain_text('automatically')
+    expect(page.locator('#ipHint')).to_contain_text('Leave Local IP blank')
+    expect(page.locator('#ipHint')).to_contain_text('with Studio open')
     assert not page.locator('[data-do=fillIps]').count()
     expect(rows.first.locator('input').last).to_have_attribute('placeholder','10.0.0.2')
     expect(rows.first.locator('input').nth(1)).to_have_attribute('placeholder','North desk')

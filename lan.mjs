@@ -20,10 +20,18 @@ function label(value = '') {
     .replace(/ +/g, ' ').trim().slice(0, 64);
 }
 
-function announcement(data, ip) {
+const group = '239.255.255.250';
+const printerType = 'urn:bambulab-com:device:3dprinter:1';
+const searchPacket = [
+  'M-SEARCH * HTTP/1.1', 'HOST:' + group + ':2021', 'MAN:"ssdp:discover"',
+  'MX:1', 'ST:' + printerType, '', ''
+].join('\r\n');
+
+function announcement(data, ip, direct = false) {
   if (!privateAddress(ip) || data.length > 8192 || !isUtf8(data)) return;
   const [request, ...lines] = data.toString().split(/\r?\n/);
-  if (!/^NOTIFY \* HTTP\/1\.1$/i.test(request)) return;
+  const response = direct && /^HTTP\/1\.1 200 OK$/i.test(request);
+  if (!response && !/^NOTIFY \* HTTP\/1\.1$/i.test(request)) return;
   const fields = new Map();
   for (const line of lines) {
     if (!line) break;
@@ -34,18 +42,19 @@ function announcement(data, ip) {
     fields.set(key, line.slice(colon + 1).trim());
   }
   const serial = fields.get('usn');
-  if (fields.get('nt')?.toLowerCase() !== 'urn:bambulab-com:device:3dprinter:1'
+  if (fields.get(response ? 'st' : 'nt')?.toLowerCase() !== printerType
       || fields.get('nts')?.toLowerCase() === 'ssdp:byebye' || !validSerial(serial)) return;
+  if (direct && fields.has('location') && fields.get('location') !== ip) return;
   // Location and other advertised addresses are untrusted. Use only the sender.
   return { serial, ip, name: label(fields.get('devname.bambu.com')),
     model: label(fields.get('devmodel.bambu.com')) };
 }
 
 function discoveryWarning(port, error, multicast) {
-  const prefix = 'UDP ' + port;
+  const prefix = port === 'search' ? 'Printer search' : 'UDP ' + port;
   if (error?.code === 'EACCES' || error?.code === 'EPERM') {
     if (process.platform === 'win32') {
-      return prefix + ' may be busy or blocked. Check other printer apps and network permissions. Retrying automatically.';
+      return prefix + ' may be busy or blocked. Check local network permissions. Retrying automatically.';
     }
     const help = process.platform === 'darwin'
       ? 'Check System Settings → Privacy & Security → Local Network for Print Circuit.'
@@ -53,21 +62,28 @@ function discoveryWarning(port, error, multicast) {
     return prefix + ' access denied. ' + help + ' Retrying automatically.';
   }
   if (!multicast && error?.code === 'EADDRINUSE') {
-    return prefix + ' is busy. Checking Studio for saved addresses. For a missing printer, use Settings → Local IP.';
+    return prefix + ' is busy. Looking for printers another way. You can leave Studio open.';
   }
   return prefix + (multicast ? ' is receiving broadcasts only.' : ' is unavailable.') +
-    ' Retrying automatically. You can also enter a Local IP in Settings.';
+    ' Retrying automatically.';
+}
+
+function adapters() {
+  const result = new Map();
+  try {
+    for (const entry of Object.values(os.networkInterfaces()).flat()) {
+      if (!entry.internal && privateAddress(entry.address)) result.set(entry.address, entry.netmask);
+    }
+  } catch { /* The network may be down. Check again on the next attempt. */ }
+  return result;
 }
 
 // The default route may go through a VPN instead of the printer's LAN.
 // Join the SSDP group on each private adapter using the same bound socket.
 function multicastInterfaces(port) {
   if (port === 1990) {
-    try {
-      const addresses = new Set(Object.values(os.networkInterfaces()).flat()
-        .filter(a => !a.internal && privateAddress(a.address)).map(a => a.address));
-      if (addresses.size) return addresses;
-    } catch { /* Interface enumeration may fail while the network is down. */ }
+    const addresses = adapters();
+    if (addresses.size) return addresses.keys();
   }
   return [undefined]; // The OS chooses the interface.
 }
@@ -104,7 +120,7 @@ function listen(port, onFound, onWarning) {
       let joined = false, lastError;
       for (const address of multicastInterfaces(port)) {
         try {
-          socket.addMembership('239.255.255.250', address);
+          socket.addMembership(group, address);
           joined = true;
         } catch (error) { lastError = error; }
       }
@@ -130,12 +146,90 @@ function listen(port, onFound, onWarning) {
   return () => { stopped = true; close(); };
 }
 
-export function discover(onFound, onWarning) {
+// Studio can own the usual listening port. Ask only for Bambu printers and
+// accept their replies on a temporary port on the same local network.
+function ipv4Number(address) {
+  return address.split('.').reduce((n, byte) => (n << 8) | Number(byte), 0);
+}
+
+function search(onFound, onWarning, needed) {
+  let stopped = false, delay = 5000, next, expiry;
+  const sockets = new Set();
+
+  function close(socket) {
+    if (!sockets.delete(socket)) return;
+    try { socket.close(); } catch { /* Binding may have failed. */ }
+  }
+  function finish() {
+    for (const socket of sockets) close(socket);
+  }
+  function attempt() {
+    if (stopped) return;
+    const missing = needed();
+    next = setTimeout(attempt, missing ? delay : 5000);
+    next.unref();
+    if (!missing) return;
+    delay = Math.min(delay * 2, 120000);
+    let sent = false, denied;
+    function result(error) {
+      if (!error) sent = true;
+      else if (error.code === 'EACCES' || error.code === 'EPERM') denied = error;
+    }
+    // Re-read interfaces each time in case Wi-Fi came up after launch.
+    for (const [address, netmask] of adapters()) {
+      // Ignore incomplete configurations and point-to-point links.
+      if (!isIPv4(netmask) || ['0.0.0.0', '255.255.255.255', '255.255.255.254'].includes(netmask)) continue;
+      const mask = ipv4Number(netmask), network = ipv4Number(address) & mask;
+      let socket;
+      function send(host, configure) {
+        if (!sockets.has(socket)) return;
+        try {
+          configure();
+          socket.send(searchPacket, 2021, host, result);
+        } catch (error) { result(error); }
+      }
+      try {
+        socket = dgram.createSocket('udp4');
+        sockets.add(socket);
+        socket.on('error', error => { result(error); close(socket); });
+        socket.on('message', (data, peer) => {
+          if (!sockets.has(socket) || peer.address === address || !privateAddress(peer.address)) return;
+          const source = ipv4Number(peer.address);
+          if ((source & mask) !== network || source === network || source === (network | ~mask)) return;
+          const info = announcement(data, peer.address, true);
+          if (info) onFound(info);
+        });
+        socket.bind(0, address, () => {
+          send(group, () => {
+            socket.setMulticastInterface(address);
+            socket.setMulticastTTL(1);
+          });
+          send('255.255.255.255', () => socket.setBroadcast(true));
+        });
+      } catch (error) { result(error); close(socket); }
+    }
+    expiry = setTimeout(() => {
+      finish();
+      onWarning(!sent && denied ? discoveryWarning('search', denied) : '', 'search');
+    }, 3000);
+    expiry.unref();
+  }
+  attempt();
+  return () => {
+    stopped = true;
+    clearTimeout(next);
+    clearTimeout(expiry);
+    finish();
+  };
+}
+
+export function discover(onFound, onWarning, needsSearch) {
   const stops = [2021, 1990].map(port => listen(port, onFound, onWarning));
+  if (needsSearch) stops.push(search(onFound, onWarning, needsSearch));
   return () => { for (const stop of stops) stop(); };
 }
 
-// Listen only. The sole outgoing packets are CONNECT, SUBSCRIBE and PINGREQ.
+// MQTT stays listen-only. The sole outgoing packets are CONNECT, SUBSCRIBE and PINGREQ.
 function field(text) {
   const bytes = Buffer.from(text);
   return Buffer.concat([Buffer.from([bytes.length >> 8, bytes.length & 255]), bytes]);

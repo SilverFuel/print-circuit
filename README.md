@@ -27,9 +27,11 @@ Keep the file wherever you like and double-click it again next time.
 
 ### Connect your printers
 
-Use a Mac or Windows PC on the same private network as your printers. Print Circuit reads the printers saved in [Bambu Studio](https://bambulab.com/en/download/studio) on that computer. On Mac, keep Bambu Studio in Applications. If the list is empty, open each printer in Studio’s **Device** tab and select **Check again** in Print Circuit. You can leave Bambu Handy connected. Print Circuit only listens.
+Use a Mac or Windows PC on the same private network as your printers. Print Circuit reads the printers saved in [Bambu Studio](https://bambulab.com/en/download/studio) on that computer. On Mac, keep Bambu Studio in Applications. If the list is empty, open each printer in Studio’s **Device** tab and select **Check again** in Print Circuit. You can leave Bambu Handy connected.
 
-**Already running Bambu Studio?** Leave it open. On first launch, Print Circuit tries any local IP addresses Studio has saved for your printers. Studio doesn’t save every address it discovers, so Print Circuit also listens for printers on your network. Once it connects, it remembers the verified address on this computer.
+**Leave Bambu Studio open and Local IP blank.** Print Circuit tries saved addresses first. If any printers are missing, it asks nearby Bambu printers to identify themselves. They can reply directly even when Studio has the usual port. Print Circuit also listens for printers that announce themselves. Once it connects, it saves the verified address on this computer.
+
+The search sends no printer IDs or access codes. Print Circuit connects only to printers on your Studio list. It never sends print commands or asks for a full status report.
 
 **Just looking?** Choose **Try the sample room** on the welcome screen or **Settings → Sample preview** on the board. **Exit preview** takes you back to your printers.
 
@@ -146,13 +148,13 @@ Print Circuit only shows what the printer sends. A missing AMS weight, tag or se
 
 **What if a printer is missing?**
 
-Check power and network access. Restart Print Circuit after adding printers in Studio. For **Not found**, try **Settings → Local IP**. A generic printer picture just means Studio’s model artwork was unavailable.
+Restart Print Circuit after adding printers in Studio. A generic printer picture just means Studio’s model artwork was unavailable.
 
-**Some printers connect, but I see a UDP warning.**
+**I see “Not found” or a busy port.**
 
-1. Give new printers time to announce themselves. Print Circuit retries a busy port every five seconds. While it waits, it checks for addresses saved in Studio for printers already on the board. A known address works even if both discovery ports are busy.
+1. Leave Studio open. Check that the printer has power and shares this computer’s network. Print Circuit retries automatically.
 2. If access is denied on Mac, check [System Settings → Privacy & Security → Local Network](https://support.apple.com/guide/mac-help/mchla4f49138/mac). Allow Print Circuit if listed.
-3. If Studio hasn’t saved the address and the printer is still missing, you can keep Studio open. Find the IP on the printer’s network screen, enter it under **Settings → Local IP** in Print Circuit and choose **Save changes**. If Studio offers its own IP prompt, you can enter it there instead. Print Circuit checks for saved changes without a restart.
+3. Check that your Wi-Fi lets devices talk to each other. Guest networks can block discovery. Some printers only announce themselves. If those announcements can’t get through and Studio has no saved address, Print Circuit can’t find that printer yet.
 
 **Where are the addresses saved?**
 
@@ -166,7 +168,7 @@ Fixed addresses take priority. Otherwise Print Circuit tries the last address it
 
 **How do I stop monitoring?**
 
-**Settings → Stop** stops listening and disconnects shared screens immediately. Without sharing, the launcher closes about a minute after the last local tab closes.
+**Settings → Stop** stops searching, stops listening and disconnects shared screens immediately. Without sharing, the launcher closes about a minute after the last local tab closes.
 
 <details>
 <summary>Developer setup, checks and project files</summary>

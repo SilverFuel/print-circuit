@@ -54,3 +54,44 @@ test('a busy discovery port recovers without interrupting the other listener', {
   assert.deepEqual(healthy.address(), address);
   assert.equal(sends, 0);
 });
+
+test('a printer can reply to the temporary source port with both listeners busy', { timeout: 10000 }, async t => {
+  const host = '127.0.0.1', device = '192.168.70.17';
+  const create = dgram.createSocket;
+  const printer = create('udp4');
+  printer.bind(0, host);
+  await once(printer, 'listening');
+  t.after(() => printer.close());
+  const busy = printer.address().port;
+  t.mock.method(os, 'networkInterfaces', () => ({
+    wifi: [{ address: '192.168.70.2', netmask: '255.255.255.0' }]
+  }));
+  // Redirect every bind and send to loopback. The OS picks the reply port
+  // and delivers the real datagrams. Only the private LAN addresses are simulated.
+  t.mock.method(dgram, 'createSocket', options => {
+    const socket = create(options);
+    const bind = socket.bind.bind(socket), send = socket.send.bind(socket);
+    socket.bind = (port, _address, ready) => bind(port ? busy : 0, host, ready);
+    socket.addMembership = () => {};
+    socket.setMulticastInterface = () => {};
+    socket.send = (data, _port, _group, cb) => send(data, busy, host, cb);
+    socket.on('message', (_data, peer) => {
+      assert.equal(peer.address, host);
+      peer.address = device;
+    });
+    return socket;
+  });
+  const changes = new EventEmitter();
+  const found = once(changes, 'found'), incoming = once(printer, 'message');
+  const stop = discover(info => changes.emit('found', info), () => {}, () => true);
+  t.after(stop);
+  const [data, peer] = await incoming;
+  assert.match(data.toString(), /^M-SEARCH /);
+  assert.equal(peer.address, host);
+  assert.notEqual(peer.port, busy);
+  printer.send(['HTTP/1.1 200 OK', 'ST:urn:bambulab-com:device:3dprinter:1',
+    'USN:TESTDEVICE00001', 'Location:' + device, '', ''].join('\r\n'), peer.port, host);
+  const [info] = await found;
+  assert.equal(info.ip, device);
+  assert.equal(info.serial, 'TESTDEVICE00001');
+});
