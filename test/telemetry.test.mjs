@@ -198,6 +198,40 @@ test('AMS deltas preserve siblings, mask verifies empties, malformed values stay
   assert.deepEqual(update({ ams: [] }), [])
 })
 
+test('AMS IDs survive late reports from earlier units and sparse HT units', () => {
+  const sensor = new Telemetry('P1S')
+  function add(id) {
+    sensor.ingest({ print: { ams: { ams: [{ id, tray: [{ id: 0, tray_type: 'PLA' }] }] } } })
+    return sensor.snapshot().units.map(unit => unit.id)
+  }
+  assert.deepEqual(add('128'), [128])
+  assert.deepEqual(add(1), [1, 128])
+  assert.deepEqual(add('0'), [0, 1, 128])
+  assert.deepEqual(add('1'), [0, 1, 128])
+})
+
+test('remaining percentage belongs to the current roll, with zero distinct from unknown', () => {
+  const sensor = new Telemetry('P1S')
+  function update(fields) {
+    sensor.ingest({ print: { ams: { ams: [{ id: 0, tray: [{ id: 0, ...fields }] }] } } })
+    return sensor.snapshot().units[0].slots[0].remaining
+  }
+  assert.equal(update({ tray_type: 'PLA', remain: '55' }), 55)
+  assert.equal(update({ tray_color: 'FFAACCFF' }), 55)
+  assert.equal(update({ tray_color: 'ffaacc' }), 55)
+  assert.equal(update({ tray_color: '009966FF' }), null)
+  assert.equal(update({ remain: 30 }), 30)
+  assert.equal(update({ tag_uid: 'ABCDEF01' }), null)
+  assert.equal(update({ remain: 22 }), 22)
+  assert.equal(update({ tag_uid: 'abcdef01', state: 1 }), 22)
+  assert.equal(update({ tray_color: 'FFC001', remain: 0 }), 0)
+  assert.equal(update({ tray_type: 'PLA' }), 0)
+  assert.equal(update({ tag_uid: 'ABCDEF02', tray_type: 'PLA', remain: 99 }), 99)
+  assert.equal(update({ tray_type: 'PETG' }), null)
+  assert.equal(update({ tag_uid: 'ABCDEF03', remain: 75 }), 75)
+  assert.equal(update({ tag_uid: '00000000' }), null)
+})
+
 test('conflicting tray entries are unknown, even after a repeated entry', () => {
   const sensor = new Telemetry('A2L')
   const tray = ['PLA', 'ABS', 'PLA'].map(tray_type => ({ id: 0, tray_type }))
@@ -206,6 +240,11 @@ test('conflicting tray entries are unknown, even after a repeated entry', () => 
   assert.equal(slot.material, null)
   assert.equal(slot.active, false)
   assert.equal(slot.empty, false)
+  assert.equal(slot.conflict, true)
+  sensor.ingest({ print: { ams: { ams: [{ id: 0, tray: [{ id: 0, tray_type: 'PLA' }] }] } } })
+  const next = sensor.snapshot().units[0].slots[0]
+  assert.equal('conflict' in next, false)
+  assert.equal(next.material, 'PLA')
 })
 
 test('AMS nozzle ranges merge per slot, clear on roll changes and require a complete valid pair', () => {

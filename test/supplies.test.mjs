@@ -70,6 +70,65 @@ test('manual assignments use the whole address and never assume a different mate
   assert.ok(lookup('example0',0,{number:1},{...ctx,sample:true}));
 });
 
+test('hardware IDs keep a fixed roll on the same AMS after a partial report changes display order',()=>{
+  const {targets}=api.window.CircuitSupplies;
+  const first={id:0,name:'AMS 1',slots:[{...slot,tag:'different'}]};
+  const second={id:1,name:'AMS 2',slots:[slot]};
+  const device={id:'first',name:'Printer',connection:'live',units:[second]};
+  const context={devices:[device],read:()=>[saved]};
+  const [t]=targets(context);
+  const saved=assign([],roll,t,false);
+  assert.equal(t.key,slotKey(device.id,1,slot));
+  assert.equal(lookup('first',0,slot,context),saved);
+  device.units=[first,second];
+  assert.equal(lookup('first',0,first.slots[0],context),null);
+  assert.equal(lookup('first',1,slot,context),saved);
+  assert.equal(lookup('first',1,first.slots[0],context),null);
+  assert.equal(targets(context)[1].key,t.key);
+  first.id=128;
+  assert.equal(lookup('first',1,slot,context),saved);
+});
+
+test('legacy array positions are shown only when contiguous and unambiguous, without rewriting',()=>{
+  const {targets}=api.window.CircuitSupplies;
+  const legacy=JSON.stringify(['first',0,slot.number]);
+  const saved={...roll,slot:legacy};
+  const unit={name:'AMS 1',id:0,slots:[slot]};
+  const device={id:'first',name:'Printer',connection:'live',units:[unit]};
+  const context={devices:[device],read:()=>[saved]};
+  assert.equal(lookup('first',0,slot,context),saved);
+  assert.equal(targets(context)[0].legacyKey,legacy);
+  assert.throws(()=>assign([saved],{...roll,id:'other'},targets(context)[0],false),/Unassign/);
+  unit.id=1;
+  assert.equal(lookup('first',0,slot,context),null);
+  assert.equal(targets(context)[0].legacyKey,undefined);
+  delete unit.id;
+  assert.equal(targets(context).length,0);
+  assert.equal(lookup('first',0,slot,{...context,sample:true}),saved);
+  assert.equal(saved.slot,legacy);
+});
+
+test('duplicate tags, conflicting links and incomplete or stale reports cannot select a roll',()=>{
+  const {targets,match}=api.window.CircuitSupplies;
+  const device={id:'first',name:'Printer',connection:'live',units:[{id:0,name:'AMS 1',slots:[slot]}]};
+  const tagged=assign([],roll,target,true), fixed=assign([],{...roll,id:'other'},target,false);
+  const context={devices:[device,{...device,id:'second'}],read:()=>[tagged]};
+  assert.equal(targets(context).length,0);
+  assert.equal(lookup('first',0,slot,context),null);
+  context.devices.pop();
+  assert.equal(lookup('first',0,slot,context),tagged);
+  assert.equal(match([tagged,fixed],target.key,slot),null);
+  assert.equal(match([tagged,{...tagged,id:'second'}],target.key,slot),null);
+  for(const patch of [{hidden:true},{age:90001},{connection:'stale'},{connection:'disconnected'}])
+    assert.equal(targets({devices:[{...device,...patch}]}).length,0);
+  for(const patch of [{empty:true},{material:null},{conflict:true}]){
+    const missing={...slot,...patch};
+    device.units[0].slots=[missing];
+    assert.equal(targets(context).length,0);
+    assert.throws(()=>assign([],roll,{...target,slot:missing},false),/matching/);
+  }
+});
+
 test('usage, gross weighing and reset keep stock within capacity',()=>{
   const used=adjust(roll,'use',36.4);
   assert.equal(used.grams,163.6);

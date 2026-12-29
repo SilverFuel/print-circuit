@@ -12,6 +12,8 @@ public/app.js
 public/board.css
 public/care.css
 public/care.js
+public/diagnostics.css
+public/diagnostics.js
 public/help.js
 public/hotend.css
 public/hotend.js
@@ -30,8 +32,11 @@ public/printer.svg
 public/projects.js
 public/records.css
 public/records.js
+public/reel.js
 public/sample.js
 public/search.js
+public/station.css
+public/station.js
 public/store.js
 public/style.css
 public/supplies.css

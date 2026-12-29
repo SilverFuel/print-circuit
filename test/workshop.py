@@ -15,7 +15,7 @@ with sync_playwright() as p:
     page.locator('[data-do=workshop]').tap()
     for tab, selector in [('plan','.cp-board'),('rolls','.sp-box'),('costs','.sp-box'),
                           ('history','.rc-row'),('standings','.rc-board'),('connections','.wu-links'),
-                          ('backup','.wu-backup'),('service','.rc-fleet')]:
+                          ('backup','.wu-backup'),('diagnostics','.pc-check'),('service','.rc-fleet')]:
         page.locator('[data-page='+tab+']').tap()
         assert page.locator('#workRoot '+selector).first.is_visible()
         for w,h in [(390,844),(744,1133),(1024,768),(1440,960),(1920,1080)]:
@@ -43,4 +43,4 @@ with sync_playwright() as p:
     assert page.evaluate("()=>Object.keys(localStorage).every(k=>!k.startsWith('pc-shop-'))")
     assert not errors, errors
     b.close()
-    print('Workshop navigation, all eight tabs, model guides, sample isolation and paired screen privacy passed.')
+    print('All nine Workshop tabs, model guides, sample isolation and paired screen privacy passed.')

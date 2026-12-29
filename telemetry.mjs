@@ -177,14 +177,15 @@ function updateSlot(previous, tray) {
     slot.color = typeof color === 'string' && /^[\da-f]{6}(?:[\da-f]{2})?$/i.test(color)
       && color !== '00000000' ? '#' + color.slice(0, 6).toLowerCase() : null
   }
-  if ('remain' in tray) slot.remaining = integer(tray.remain, 100)
   if (slot.material || slot.color || (state !== null && (state & 1))) slot.empty = false
-  // Bounds can arrive separately. Never combine a new spool's setting with
-  // a bound from the previous spool or a cleared profile.
+  // A newly identified roll must not inherit the last roll's percentage or
+  // temperature bounds. Accept fresh measurements from this same report.
   if (slot.tag !== previous.tag || (previous.color && slot.color !== previous.color)) {
+    slot.remaining = null
     delete slot.nozzleMin
     delete slot.nozzleMax
   }
+  if ('remain' in tray) slot.remaining = integer(tray.remain, 100)
   if ('nozzle_temp_min' in tray) slot.nozzleMin = integer(tray.nozzle_temp_min, 500, 1)
   if ('nozzle_temp_max' in tray) slot.nozzleMax = integer(tray.nozzle_temp_max, 500, 1)
   if (slot.empty || ('tray_type' in tray && !slot.material) ||
@@ -266,6 +267,7 @@ class Filaments {
   snapshot(source) {
     const byId = ([a], [b]) => a - b
     return [...this.units].sort(byId).map(([id, unit]) => ({
+      id,
       name: unit.type === 6 ? 'AMS 3H' : unit.type === 7 ? 'AMS 3P'
         : id >= 128 ? 'AMS HT ' + (id - 127) : 'AMS ' + (id + 1),
       humidity: unit.humidity,
@@ -274,6 +276,7 @@ class Filaments {
       slots: [...unit.slots].sort(byId).map(([index, slot]) => ({
         number: index + 1, material: slot.material, color: slot.color,
         remaining: slot.remaining, empty: slot.empty,
+        ...(slot.conflict ? {conflict:true} : {}),
         ...(slot.tag && !slot.empty ? {tag:slot.tag} : {}),
         ...(slot.material && slot.nozzleMin != null && slot.nozzleMax != null
           ? {nozzleMin:slot.nozzleMin, nozzleMax:slot.nozzleMax} : {}),

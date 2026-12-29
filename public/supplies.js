@@ -7,14 +7,16 @@
   const color = v => /^#?[\da-f]{6}$/i.test(text(v)) ? '#' + text(v).slice(-6) : '#8995a8';
   const material = v => text(v).toUpperCase();
   const currencies=['USD','CAD','EUR','GBP','AUD','NZD','JPY','INR'];
-  const slotKey = (id, unit, slot) => JSON.stringify([id, unit, slot.number]);
+  // A sparse or partial report can reorder units. Keep these keys distinct
+  // from older assignments that stored an array index instead of the AMS ID.
+  const slotKey = (id, unit, slot) => JSON.stringify([id, 'ams:'+unit, slot.number]);
   const tag = s => typeof s.tag==='string' && s.tag.length<=256 ? s.tag.trim() : '';
   const blank = () => ({brand:'',material:'PLA',color:'#55c9ed',capacity:1000,grams:1000,tare:0,
     price:0,location:'',low:100,used:0,slot:'',tag:''});
   const sampleRolls = [
-    {...blank(),id:'example-sky',brand:'Skyline',price:20,paidIn:'USD',grams:630,location:'North bench',slot:slotKey('example0',0,{number:1})},
-    {...blank(),id:'example-red',brand:'Cardinal',material:'PETG',price:24,paidIn:'USD',color:'#e95357',grams:84,location:'Shelf B'},
-    {...blank(),id:'example-original',brand:'Skyline',price:24,paidIn:'USD',grams:170,location:'Shelf A'}
+    {...blank(),id:'example-sky',brand:'Skyline',price:20,paidIn:'USD',grams:630,tare:185,location:'North bench',slot:slotKey('example0',0,{number:1})},
+    {...blank(),id:'example-red',brand:'Cardinal',material:'PETG',price:24,paidIn:'USD',color:'#e95357',grams:84,tare:205,location:'Shelf B'},
+    {...blank(),id:'example-original',brand:'Skyline',price:24,paidIn:'USD',grams:170,tare:145,location:'Shelf A'}
   ];
   const inventory = ctx => ctx.read('rolls',ctx.sample ? sampleRolls : []);
   const label = r => [r.brand,r.material,r.location].filter(Boolean).join(' · ');
@@ -26,6 +28,8 @@
       ['grams','capacity','tare','low','price'].every(k=>Number.isFinite(r[k]) && number(r[k])!==null) &&
       Number.isFinite(r.used) && r.used>=0 && r.capacity>0 && r.grams<=r.capacity &&
       typeof r.tag==='string' && r.tag.length<=256 && typeof r.slot==='string' && r.slot.length<=512 &&
+      (r.sticker===undefined || typeof r.sticker==='string' && /^[a-f0-9]{24}$/.test(r.sticker)) &&
+      (r.weighedAt===undefined || Number.isSafeInteger(r.weighedAt) && r.weighedAt>0 && r.weighedAt<=8640000000000000) &&
       (r.paidIn===undefined || r.paidIn==='' || currencies.includes(r.paidIn));
   }
   function updateInventory(list,orders,original,next) {
@@ -40,30 +44,55 @@
     return next?list.map(x=>x.id===original.id?next:x):list.filter(x=>x.id!==original.id);
   }
 
-  function match(rolls, key, slot) {
+  const fixed=(r,key,legacyKey)=>!!r.slot && (r.slot===key || r.slot===legacyKey);
+  const sameSlot=(a,b)=>tag(a)===tag(b) && a.color===b.color && material(a.material)===material(b.material);
+  function match(rolls, key, slot, legacyKey) {
     if (!slot || slot.empty || slot.conflict) return null;
-    const pair = tag(slot) && rolls.find(r => r.tag === tag(slot));
-    if (pair) return material(slot.material) && material(slot.material) === material(pair.material) ? pair : null;
-    return rolls.find(r => !r.tag && r.slot === key &&
-      (!material(slot.material) || material(slot.material) === material(r.material))) || null;
+    const linked=rolls.filter(r=>r.tag ? r.tag===tag(slot) : fixed(r,key,legacyKey));
+    if (linked.length!==1) return null;
+    const [r]=linked;
+    if (!material(slot.material)) return r.tag?null:r;
+    return material(slot.material)===material(r.material)?r:null;
   }
   function lookup(deviceId,unitIndex,slot,ctx) {
-    return slot ? match(inventory(ctx),slotKey(deviceId,unitIndex,slot),slot) : null;
+    if (!slot || slot.empty || slot.conflict) return null;
+    if (!ctx.devices) return match(inventory(ctx),slotKey(deviceId,unitIndex,slot),slot);
+    const t=targets(ctx).find(t=>t.device.id===deviceId && t.index===unitIndex && t.slot.number===slot.number);
+    return t && sameSlot(slot,t.slot) ? match(inventory(ctx),t.key,t.slot,t.legacyKey) : null;
   }
   function targets(ctx) {
-    return ctx.devices.flatMap(d => (d.units||[]).flatMap((u,i) => (u.slots||[])
-      .filter(s => !s.empty && !s.conflict)
-      .map(s => ({key:slotKey(d.id,i,s),slot:s,
-        name:[d.name,u.name,'Slot '+s.number,s.material,tag(s)?'RFID':''].filter(Boolean).join(' · ')}))));
+    if (ctx.monitoring===false) return [];
+    const places=[],counts=new Map();
+    for (const device of ctx.devices||[]) {
+      if (device.hidden || device.connection!=='live' || device.age>90000) continue;
+      const units=device.units||[];
+      const idAt=(unit,index)=>unit.id??(ctx.sample?index:null);
+      const contiguous=units.every((unit,i)=>idAt(unit,i)===i);
+      units.forEach((unit,index)=>{
+        const id=idAt(unit,index);
+        for (const slot of unit.slots||[]) {
+          if (slot.empty || slot.conflict) continue;
+          const alias=tag(slot);
+          if (alias) counts.set(alias,(counts.get(alias)||0)+1);
+          if (!material(slot.material) || !Number.isInteger(id) || id<0 || !Number.isInteger(slot.number) || slot.number<1) continue;
+          const key=slotKey(device.id,id,slot);
+          const legacyKey=contiguous?JSON.stringify([device.id,index,slot.number]):undefined;
+          places.push({key,legacyKey,device,unit,index,slot,
+            name:[device.name,unit.name,'Slot '+slot.number,slot.material,alias?'RFID':''].filter(Boolean).join(' · ')});
+        }
+      });
+    }
+    // A tag moving between units may temporarily appear in both reports.
+    return places.filter(t=>!(counts.get(tag(t.slot))>1));
   }
   function assign(rolls,r,target,follow) {
     if (!target) return {...r,slot:'',tag:''};
     const s = target.slot;
-    if (s.empty || s.conflict || (s.material && material(s.material) !== material(r.material)))
+    if (s.empty || s.conflict || !material(s.material) || material(s.material)!==material(r.material))
       throw Error('Choose a slot with matching material.');
     if (follow && !(s.material && tag(s))) throw Error('This slot needs a reported tag and material.');
     if (rolls.some(other => other.id !== r.id &&
-      (other.slot === target.key || (tag(s) && other.tag === tag(s)))))
+      (fixed(other,target.key,target.legacyKey) || (tag(s) && other.tag === tag(s)))))
       throw Error('Unassign the other roll from this slot or tag first.');
     return {...r,slot:follow?'':target.key,tag:follow?tag(s):''};
   }
@@ -163,6 +192,7 @@
   const option = (v,name) => `<option value="${v}">${name}</option>`;
 
   function mount(root,ctx,tab) {
+    let station;
     root.innerHTML='<div class="sp-box"><div role="alert" hidden></div><div class="sp-page"></div></div>';
     const box=root.firstElementChild, page=box.lastElementChild, warning=box.firstElementChild;
     const {esc,message}=ctx;
@@ -176,6 +206,7 @@
       if (!ok) throw Error('Could not save. Reopen this tab to check for changes and available storage.');
     }
     function view(html,click,send) {
+      station=null;
       warning.hidden=true;
       page.innerHTML=html;
       page.onclick=e=>{
@@ -196,26 +227,35 @@
       const low=all.filter(r=>r.grams<=r.low).length;
       const weight=round(all.reduce((sum,r)=>sum+r.grams,0)/1000);
       view(`<div class="sp-top"><h3>${all.length} roll${all.length===1?'':'s'} · ${weight} kg</h3>
-        ${buttons(button('import','Import Spoolman'),button('add','+ Add roll','primary'))}</div>
+        ${buttons(button('station','Spool station','sp-open-station'),button('import','Import Spoolman'),button('add','+ Add roll','primary'))}</div>
         <input type="file" accept=".json,application/json" hidden>
         ${savingsPanel(all,esc,added)}
         <section class="sp-store" aria-label="Filament and Bambu store"></section>
         <div class="sp-find"><input type="search" placeholder="Find rolls or scan a code" aria-label="Find rolls">
           <label><input type="checkbox"> Low stock (${low})</label></div>
         <div class="sp-list">${all.map((r,i)=>{
-          const where=places.find(t=>match(all,t.key,t.slot)?.id===r.id);
+          const where=places.find(t=>match(all,t.key,t.slot,t.legacyKey)?.id===r.id);
           const place=where?.name || (r.tag?'Waiting for matching tag':r.slot?'Slot unavailable':'Unassigned');
           const held=reserved(orders,r.id);
           return `<article class="sp-row" style="--reel:${color(r.color)}">
             <i aria-hidden="true"></i><div><strong>${esc(r.brand)} ${esc(r.material)}</strong>
             <small>${esc([r.location,place].filter(Boolean).join(' · '))}</small>
             <small class="sp-code">${window.CircuitLabels.code(r.id)}</small>
+            ${r.weighedAt?'<small>Weighed '+esc(new Date(r.weighedAt).toLocaleString())+'</small>':''}
             ${held?`<small class="${held>r.grams?'sp-low':''}">${held} g reserved · ${held>r.grams?round(held-r.grams)+' g short':round(r.grams-held)+' g free'}</small>`:''}</div>
             <div class="sp-amount ${r.grams<=r.low?'sp-low':''}">${r.grams<=r.low?'Low · ':''}${r.grams} g
               <meter min="0" max="${r.capacity}" value="${r.grams}" aria-label="Remaining grams"></meter></div>
             ${buttons(button('label-'+i,'QR label'),button('use-'+i,'Use / weigh'),button('edit-'+i,'Edit'))}</article>`;
         }).join('')}</div><p class="sp-empty">${all.length?'No matching rolls.':'Add a roll or choose a Spoolman JSON export to get started.'}</p>
         <p>Stock changes when you update it here or record usage in Plan. Assign a roll in Edit to label an AMS slot on this board.</p>`,a=>{
+        if (a==='station') {
+          view('<section class="station" aria-label="Spool station"></section>');
+          station=window.CircuitStation.mount(page.firstElementChild,ctx,{
+            inventory,valid,reserved,updateInventory,adjust,back:()=>rolls(),
+            add:()=>edit({...blank(),id:crypto.randomUUID()},true),label:showLabel
+          });
+          return;
+        }
         if (a==='add') return edit({...blank(),id:crypto.randomUUID()},true);
         if (a==='import') return page.querySelector('[type=file]').click();
         const [mode,i]=a.split('-');
@@ -280,7 +320,8 @@
 
     function edit(r,isNew) {
       const places=targets(ctx);
-      const index=places.findIndex(t=>r.tag ? tag(t.slot)===r.tag : t.key===r.slot);
+      const index=places.findIndex(t=>match([r],t.key,t.slot,t.legacyKey));
+      let slotChanged=false;
       const missing=index<0 && !!(r.tag||r.slot);
       view(`<form><h3>${isNew?'Add roll':'Edit roll'}</h3><div class="sp-fields">
         ${field('brand','Brand',esc(r.brand),nameAttrs)}
@@ -312,10 +353,15 @@
         const next={...r,brand:text(v.brand),material:text(v.material),color:color(v.color),location:text(v.location),paidIn:v.paidIn};
         for (const k of ['grams','low','capacity','price','tare']) next[k]=round(+v[k]);
         if (!next.material || next.grams>next.capacity) throw Error('Enter a material and check the remaining weight.');
-        if (v.slot==='keep') {
+        if (v.slot==='keep' || (!slotChanged && index>=0 && !!v.follow===!!r.tag)) {
           if (material(r.material)!==material(next.material)) throw Error('Unassign first to change materials.');
           storeRoll(next,r);
-        } else storeRoll(assign(inventory(ctx),next,places[v.slot],!!v.follow),isNew?undefined:r);
+        } else {
+          const old=places[v.slot], current=old && targets(ctx).find(t=>t.key===old.key);
+          if (old && (!current || !sameSlot(old.slot,current.slot)))
+            throw Error('This AMS slot changed. Reopen the roll to see the current slots.');
+          storeRoll(assign(inventory(ctx),next,current,!!v.follow),isNew?undefined:r);
+        }
       });
       const f=page.querySelector('form').elements;
       const recent=inventory(ctx).find(roll=>currencies.includes(roll.paidIn));
@@ -326,7 +372,7 @@
         f.follow.disabled=!(s && tag(s) && s.material);
         f.follow.checked=f.slot.value==='keep' ? !!r.tag : !f.follow.disabled && tag(s)===r.tag;
       }
-      f.slot.onchange=sync; sync();
+      f.slot.onchange=()=>{slotChanged=true;sync();}; sync();
       if (isNew) f.capacity.oninput=()=>{ if (!f.grams.dataset.changed) f.grams.value=f.capacity.value; };
       f.grams.oninput=()=>{ f.grams.dataset.changed='1'; };
     }
@@ -437,7 +483,8 @@
       update();
     }
     if (tab==='costs') costs(); else rolls();
+    return ()=>station?.();
   }
-  window.CircuitSupplies={lookup,mount,inventory,adjust,valid,currencies};
+  window.CircuitSupplies={lookup,mount,inventory,adjust,valid,currencies,targets,assign,match};
   if (typeof module!=='undefined') module.exports={importSpools,assign,adjust,match,quote,slotKey,lookup,savings,valid,updateInventory};
 })();

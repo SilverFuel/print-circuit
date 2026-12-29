@@ -234,6 +234,105 @@ export class Monitor {
     this.syncDiscovery();
   }
 
+  // Explicit owner check only. Use existing connection and discovery paths,
+  // never probe an active session or shorten a refused login's backoff.
+  retryMissing(rows,now) {
+    if(!this.enabled || this.visibility.unreadable)return 0;
+    let count=0;
+    for(const d of this.devices) {
+      if(d.hidden || d.conflict || !['searching','disconnected'].includes(d.status))continue;
+      if(d.previousFailure && !['Printer unreachable','Connection timed out','Stopped responding','Connection lost'].includes(d.previousFailure))continue;
+      if(d.checkedAt!=null && now-d.checkedAt<30000)continue;
+      const row=rows.get(d.row.id);
+      if(!row || row.code!==d.row.code)continue;
+      const updated=!d.manual && localIP(row.studioIP) && row.studioIP!==d.studioIP;
+      if(!updated && !(d.manual||d.automatic))continue;
+      d.checkedAt=now;
+      if(updated) {
+        d.studioIP=row.studioIP;
+        if(row.studioIP!==d.automatic)this.offerAddress(d,row.studioIP,undefined,'studio');
+        else this.connect(d);
+      } else this.connect(d);
+      count++;
+    }
+    this.syncDiscovery();
+    return count;
+  }
+
+  diagnostics(fresh,recovered=false,now=Date.now()) {
+    const checks=[],actions=[];
+    const add=(label,status,detail)=>checks.push({label,status,detail});
+    const rows=new Map((fresh?.rows||[]).map(r=>[r.id,r]));
+    const same=rows.size===this.devices.length && this.devices.every(d=>rows.get(d.row.id)?.code===d.row.code);
+    const ready=!!(fresh?.ca && rows.size && !fresh.warning);
+    if(recovered)actions.push('Loaded the saved printers from Bambu Studio.');
+    // A certificate may have become readable after first launch. Preserve
+    // every in-memory visibility choice, fixed address, location and alias.
+    const recoveredCert=!this.enabled && this.studio.warning && ready && same;
+    if(recoveredCert){
+      this.studio=fresh;
+      this.addresses=new AddressBook(fresh.addressFile,fresh.rows);
+      this.history=new ConnectionHistory(fresh.historyFile,fresh.rows);
+      for(const d of this.devices){
+        d.studioIP=rows.get(d.row.id).studioIP;
+        d.verifiedIP=this.addresses.entries.get(d.row.id)?.ip;
+      }
+      actions.push('Reloaded Bambu Studio’s printer certificate file.');
+    }
+    add('Local service','ok','Print Circuit is responding on this computer.');
+    if(!rows.size) add('Bambu Studio','warning',fresh?.warning?.includes('retired.json')?
+      'Check the printer exclusion file before restarting Print Circuit.':
+      'Open Bambu Studio on this computer and check the Device tab for saved printers.');
+    else if(!same)add('Bambu Studio','warning','The printer list or access settings changed. Reopen Print Circuit to use the changes.');
+    else add('Bambu Studio',recovered?'fixed':'ok','The saved printer list is available.');
+    if(!fresh?.ca)add('Printer certificates','warning','Open or repair Bambu Studio on this computer, then run the check again.');
+    else if(fresh.ca!==this.studio.ca && this.devices.length)
+      add('Printer certificates','warning','Studio’s certificate file changed. Reopen Print Circuit to use it.');
+    else add('Printer certificates',recoveredCert?'fixed':'ok','Studio’s printer certificate file is available.');
+
+    const preferences=this.visibility.unreadable || this.visibility.importFailed;
+    const pendingHistory=this.history.unavailable;
+    const pendingAddresses=!!this.addresses.warning;
+    if((pendingHistory||pendingAddresses) && (this.lastSaveCheck==null || now-this.lastSaveCheck>=30000)){
+      this.lastSaveCheck=now;
+      if(pendingHistory)this.history.flush();
+      if(pendingAddresses && this.addresses.file)this.addresses.save();
+      if(pendingHistory && !this.history.unavailable)actions.push('Saved the pending connection history.');
+      if(pendingAddresses && !this.addresses.warning)actions.push('Saved the pending address changes.');
+    }
+    if(preferences)add('Printer settings','warning','Review which printers are visible in Settings and choose Save changes.');
+    else if(this.history.unavailable)add('Printer settings','warning','Connection history is unavailable. Check local storage space and folder permissions.');
+    else add('Printer settings',pendingHistory?'fixed':'ok','No printer preferences were changed.');
+    const retried=ready && fresh.ca===this.studio.ca?this.retryMissing(rows,now):0;
+    if(retried)actions.push('Retried '+retried+' printer connection'+(retried===1?'':'s')+'.');
+    const visible=this.devices.filter(d=>!d.hidden);
+    const total=visible.length,connected=visible.filter(d=>d.status==='connected').length;
+    const saved=visible.filter(d=>this.addresses.entries.has(d.row.id)).length;
+    if(this.addresses.warning)add('Saved addresses','warning','Could not save addresses. Check local storage space and folder permissions.');
+    else add('Saved addresses',pendingAddresses?'fixed':saved?'ok':'info',
+      saved?saved+' verified address'+(saved===1?'':'es')+' saved on this computer.':'No automatic addresses saved yet.');
+    // Only forward known categories. Raw warnings can include OS errors.
+    if(!this.stopDiscovery)add('Discovery','info',this.enabled?'No active search needed.':'Monitoring is off.');
+    else {
+      const statuses=['listening','listening on some networks','broadcast only','busy','blocked','unavailable'];
+      const ports=[2021,1990].map(port=>{
+        const state=this.check.ports.get(port);
+        return 'UDP '+port+' '+(statuses.includes(state)?state:'starting');
+      });
+      const blocked=this.alerts.size || this.check.denied || (this.check.failed&&!this.check.sent);
+      add('Discovery',blocked?'warning':'ok',ports.join(' · ')+'. '+(blocked?'Leave Studio open. Check local network access.':'Searching for missing printers.'));
+    }
+    const report=this.check?.snapshot(this.devices,!!this.stopDiscovery);
+    const advice=!this.enabled?'Monitoring is off. Choose Start monitoring when ready.':
+      !total?'Select printers in Settings to monitor them.':report.advice;
+    const waiting=visible.filter(d=>d.status==='connected' &&
+      (d.telemetry?.readingAt==null || now-d.telemetry.readingAt>90000)).length;
+    add('Printer connections',!this.enabled||!total?'info':connected!==total?'warning':waiting?'info':'ok',
+      !this.enabled?'Monitoring is off.':connected+' of '+total+' connected.'+(waiting?' Waiting for fresh readings from '+waiting+'.':''));
+    const issue=checks.find(c=>c.status==='warning' && !['Discovery','Printer connections'].includes(c.label));
+    return {ok:true,enabled:this.enabled,connected,total,checks,actions,advice:issue?.detail||advice};
+  }
+
   snapshot(owner=true,now=Date.now()) {
     const devices=this.devices.filter(d=>owner || !d.hidden).map(d=>{
       const data=d.telemetry?.snapshot(now);

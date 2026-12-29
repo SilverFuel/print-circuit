@@ -65,7 +65,7 @@ Try the sample to see the difference. **Luna** is paused, **Neptune** has a bloc
 
 ## Open the Workshop
 
-Select **Workshop** on your computer. You can try all eight tabs with sample data first. Other screens only get the dashboard.
+Select **Workshop** on your computer. You can try all nine tabs with sample data first. Other screens only get the dashboard.
 
 | Tool | What you can do |
 | --- | --- |
@@ -77,6 +77,26 @@ Select **Workshop** on your computer. You can try all eight tabs with sample dat
 | Service | Check the meter and its date, schedule and log maintenance, or record calibrations by printer, nozzle and roll. |
 | Connections | Expand a printer for recent connections, retries, reports and confirmed address changes. A discovery reply alone cannot confirm a move. |
 | Backup | Download local Workshop records or review and restore a backup in another browser. |
+| Diagnostics | Run one check, see what was fixed and review anything that still needs you. |
+
+### Check Print Circuit
+
+1. On the computer running Print Circuit, choose **Diagnostics** from Workshop, Settings or the first printer setup screen.
+2. Select **Run check**. Print Circuit checks the browser, saved Workshop records, spool calculations, local service, Studio files, stored addresses, discovery and connections. You can leave Bambu Studio open.
+3. Read the summary. **Fixed** means a check recovered. Leave the panel open while printers reconnect and it will confirm when the whole group is back. For other issues, follow the first highlighted step and choose **Run again**.
+
+The browser (front end) draws the dashboard and keeps Workshop records. The local service (back end) reads Studio’s printer list and listens for printer reports. The browser can work while the service is offline, and a printer can connect before its first full reading arrives.
+
+The check can reload missing Workshop tools, pick up newly available Studio files, retry pending address or connection-history saves, and retry interrupted connections. It leaves monitoring off if you stopped it. It never resets Workshop data, changes network settings or sends print commands. In the sample room, the browser checks run for real and the service, printers and repairs are examples.
+
+### Try the spool station
+
+1. Open **Workshop → Filament → Spool station**. In the sample room, tap a roll and move the slider. Sample changes stay separate from your inventory.
+2. For your own inventory, choose a roll or enter its printed PC- label. A scanner that types the code and presses Enter also works. You can pair a sticker’s tag ID locally to look up a roll again.
+3. Enter the scale reading and empty spool weight in grams. Use 0 for the empty spool only when the scale already subtracts it. A 765 g reading with a 185 g spool leaves 580 g of filament.
+4. Choose **Save weight** to correct stock, then **Undo** if needed. The station protects reservations and keeps the AMS estimate separate from your measurement.
+
+The station works without extra hardware. It does not connect directly to a SpoolBuddy, read or write NFC tags, or read a scale over USB.
 
 ### Reserve a roll and record usage
 

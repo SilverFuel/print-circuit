@@ -1,7 +1,7 @@
 // The workshop is local to the owner's browser. Never mount it on a paired screen.
 (() => {
   'use strict';
-  const tabs = {plan:'Plan',rolls:'Filament',costs:'Costs',history:'History',standings:'Leaderboard',service:'Service',connections:'Connections',backup:'Backup'};
+  const tabs = {plan:'Plan',rolls:'Filament',costs:'Costs',history:'History',standings:'Leaderboard',service:'Service',connections:'Connections',backup:'Backup',diagnostics:'Diagnostics'};
   const pdf = (id,page) => 'https://csm.bblcdn.com/hub/'+id+'.pdf#page='+page;
   const manuals = {
     H2C:pdf('eff78da43720461787dc8bbe5fa0372d',158),
@@ -122,10 +122,10 @@
       dialog.scrollTop=0;
       refresh=null;
       const page=name==='plan'?window.CircuitPlanner:['rolls','costs'].includes(name)?window.CircuitSupplies:
-        ['connections','backup'].includes(name)?window.CircuitUtilities:window.CircuitRecords;
+        name==='diagnostics'?window.CircuitDiagnostics:['connections','backup'].includes(name)?window.CircuitUtilities:window.CircuitRecords;
       if(!page){root.textContent='This tool could not load. Reopen Print Circuit from the extracted folder.';return;}
       refresh=page.mount(root,ctx,name);
-      dialog.querySelector('.shopSupport').innerHTML=name==='rolls'?'':window.CircuitStore?.footer(ctx)||'';
+      dialog.querySelector('.shopSupport').innerHTML=['rolls','diagnostics'].includes(name)?'':window.CircuitStore?.footer(ctx)||'';
     }
     current=ctx;
     nav.onclick=event=>open(event.target.dataset.page);
@@ -134,7 +134,7 @@
       current=refresh=null;
       dialog.replaceChildren();
     },{once:true});
-    dialog.showModal();
+    if(!dialog.open)dialog.showModal();
     open(tab);
   }
   function observe(ctx){

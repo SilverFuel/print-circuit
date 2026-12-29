@@ -28,7 +28,7 @@ async function json(req) {
 
 function staticFile(url,res) {
   const path=url==='/' ? '/index.html' : url;
-  if(!/^\/(index\.html|(?:app|sample|search|alerts|notices|order|oled|help|store|labels|projects|passports|utilities)\.js|(?:style|board)\.css|(?:motion|workshop|planner|supplies|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
+  if(!/^\/(index\.html|(?:app|sample|search|alerts|notices|order|oled|help|store|labels|projects|passports|utilities|reel)\.js|(?:style|board)\.css|(?:motion|workshop|planner|supplies|station|diagnostics|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
   try{
     const file=path.startsWith('/images/') ? artworkFile(path.slice('/images/'.length,-4)) :
       new URL('./public'+path,import.meta.url);
@@ -153,6 +153,25 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
         if(!owner || !post) return send(res,403,{});
         const data=await json(req);
         switch(req.url){
+          case '/api/diagnostics': {
+            // No settings, addresses or filenames can be supplied by the client.
+            if(!data || Array.isArray(data) || typeof data!=='object' || Object.keys(data).length)
+              return send(res,400,{error:'Run the check without settings.'});
+            let fresh;
+            try{fresh=loadStudio();}catch{ /* Report a missing profile without leaking paths. */ }
+            const recovered=!monitor.enabled && !monitor.devices.length &&
+              !!(fresh?.rows?.length && fresh.ca && !fresh.warning);
+            if(recovered){
+              monitor=new Monitor(fresh,monitor.transport);
+              instance=token();
+              needsPreferences=true;
+            }
+            // Restore browser exclusions on the next poll. A diagnostic is
+            // never permission to switch on a stopped monitor, even when
+            // the initial preferences handshake has not finished yet.
+            if(needsPreferences && !monitor.enabled)autoStart=false;
+            return send(res,200,monitor.diagnostics(fresh,recovered));
+          }
           case '/api/recheck':
             // First-run recovery only. Never interrupt an active fleet. The
             // browser must restore its saved exclusions before listening.
@@ -189,7 +208,7 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
     return 10*monitor.devices.filter(d=>(d.manual||d.automatic||'').startsWith(prefix)).length+Number(a.startsWith('192.168.'));
   }
   const server=http.createServer(handler(true));
-  return {server,monitor,listen:async(port=0)=>{
+  return {server,get monitor(){return monitor;},listen:async(port=0)=>{
     const bound=await listen(server,port,'127.0.0.1');
     if(autoStart && !idleMs)monitor.start();
     checkWindows();
