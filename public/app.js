@@ -493,7 +493,9 @@ function render(){
   if(!ranks.hidden)update(ranks,'<button data-do="standings" class="rankBar"><span class="rankTitle">'+ico('trophy',17)+'Leaderboard</span>'+
     (window.CircuitRecords?.leaders(ctx)||'')+'<span class="rankLog">Failure log '+ico('right',15)+'</span></button>');
   ticker();
-  update($('signal'),'<span class="signal '+(sample||lost?'amber':live?'green':'muted')+'"><i></i>'+online+'</span>');
+  const signal='<span class="signal '+(sample||lost?'amber':live?'green':'muted')+'"><i></i>'+online+'</span>';
+  update($('signal'),connectionReport()?'<button data-do="connections" title="Check printer connections" aria-label="'+online+' · Check printer connections">'+signal+'</button>':signal);
+  updateConnections();
   const canExpand=document.fullscreenEnabled;
   update($('tools'),(sample&&owner?action('real','Exit preview','primary'):!sample&&owner&&!data.enabled&&data.devices.length?action('start','Start monitoring','primary'):'')+
     (!ranks.hidden?iconButton('standings','trophy','Leaderboard and failure log'):'')+
@@ -557,13 +559,61 @@ function aboutLinks(){
   window.CircuitStore?.append(body,shopContext());
   body.insertAdjacentHTML('beforeend','<p class="makerCredit">Print Circuit · Made by <a href="https://chamferworks.com/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Chamferworks ↗</a></p>');
 }
-function settings(){
+function connectionReport(){
+  return !sample&&!lost&&actual?.owner&&actual.enabled?actual.connectionCheck:null;
+}
+function updateConnections(){
+  const panel=$('connectionCheck');
+  if(!panel)return;
+  const report=connectionReport();
+  panel.hidden=!report;
+  if(!report){
+    update($('connectionBody'),'');
+    $('checkFallback').value='';
+    $('checkFallback').hidden=true;
+    $('checkResult').textContent='';
+    $('connectionTitle').textContent='';
+    return;
+  }
+  $('connectionTitle').textContent=report.title;
+  update($('connectionBody'),'<p>'+esc(report.advice)+'</p><div class="netCounts">'+
+    report.lines.map(line=>'<div>'+esc(line)+'</div>').join('')+'</div>'+
+    report.rows.map(row=>'<div class="netRow"><b>'+esc(row.label)+'</b><div><strong class="'+(row.connected?'netGood':'netPending')+'">'+
+      esc(row.state)+'</strong><small>'+esc(row.detail)+'</small></div></div>').join(''));
+}
+async function copyConnectionReport(){
+  const report=connectionReport();
+  if(!report)return;
+  const result=$('checkResult'),fallback=$('checkFallback');
+  const text=['Print Circuit 0.2.5 · '+report.title,report.advice,...report.lines,
+    ...report.rows.map(r=>r.label+' — '+r.state+' · '+r.detail)].join('\n');
+  fallback.hidden=true;
+  try{
+    await navigator.clipboard.writeText(text);
+    result.textContent='Report copied. Copy again for a new reading.';
+  }catch{
+    if(!connectionReport())return;
+    result.textContent='Select Copy to copy the report below.';
+    fallback.value=text;fallback.hidden=false;fallback.focus();fallback.select();
+  }
+}
+function settings(expand=false){
   const list=actual.devices.map(d=>'<div class="deviceEdit" data-row="'+d.id+'"><label class="check"><input aria-label="Monitor '+esc(d.original)+'" type="checkbox" '+(d.hidden?'':'checked')+'><span>'+esc(d.model)+'</span></label>'+
     '<input type="text" maxlength="48" placeholder="'+esc(d.original)+'" aria-label="Display name for '+esc(d.original)+'" value="'+esc(d.alias)+'">'+
     '<input type="text" maxlength="48" placeholder="Location" aria-label="Location for '+esc(d.original)+'" value="'+esc(d.location)+'">'+
     '<input maxlength="15" inputmode="decimal" aria-label="IP address for '+esc(d.original)+'" value="'+esc(d.manual)+'" aria-describedby="ipHint" placeholder="'+esc(d.foundIP||'Auto')+'"></div>').join('');
   modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer to hide it and stop monitoring it.</p><p id="ipHint">Leave Local IP blank. Print Circuit automatically finds your printers and remembers verified addresses, even with Studio open. Enter an IP only to use a fixed address.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
+  if(connectionReport()){
+    $('modal').querySelector('.setting').insertAdjacentHTML('afterend',
+      '<details id="connectionCheck"'+(expand?' open':'')+'><summary>Connection check <span id="connectionTitle"></span></summary>'+
+      '<div class="copyCheck">'+action('copyCheck','Copy report')+
+      '<span id="checkResult" role="status">No names, addresses, serials or access codes. Nothing is sent.</span></div>'+
+      '<textarea hidden readonly id="checkFallback" aria-label="Connection report"></textarea>'+
+      '<div id="connectionBody"></div></details>');
+    updateConnections();
+  }
   aboutLinks();
+  $('modal').scrollTop=0;
 }
 function editLocation(){
   const d=actual.devices.find(t=>t.id===selection);
@@ -791,6 +841,8 @@ async function doAction(a) {
     case 'reset':reset();break;
     case 'full':if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();break;
     case 'settings':settings();break;
+    case 'connections':if(connectionReport())settings(true);break;
+    case 'copyCheck':await copyConnectionReport();break;
     case 'recheck':
       await api('recheck',{});
       await poll();

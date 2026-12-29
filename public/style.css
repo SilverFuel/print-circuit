@@ -134,6 +134,21 @@ dialog::backdrop{background:#05080cca;backdrop-filter:blur(4px)}
 .dialogHead{border-bottom:1px solid var(--edge);top:0}.dialogFoot{border-top:1px solid var(--edge);bottom:0}
 .dialogBody{padding:20px 22px}.dialogBody p,#pair p{font-size:14px;color:var(--dim);margin-top:6px;line-height:1.55}
 .setting{border-bottom:1px solid var(--edge);padding-bottom:20px;margin-bottom:20px}
+#signal button{padding:6px 0;border-radius:5px}
+#signal button:hover .signal{text-decoration:underline;text-underline-offset:4px}
+#connectionCheck{border:1px solid var(--edge);border-radius:11px;padding:0 14px;margin-bottom:18px;background:#101318}
+#connectionCheck summary{cursor:pointer;font-size:15px;font-weight:600;line-height:1.5;padding:13px 0}
+#connectionTitle{display:inline-block;color:var(--dim);font-size:13px;font-weight:500;margin-left:6px}
+.copyCheck,.netRow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--edge)}
+.copyCheck .btn{flex:none}
+#checkResult,.netCounts,.netRow small{font-size:13px;line-height:1.5;color:#aab5c4}
+#checkFallback{width:100%;height:9em;color:var(--ink);background:#161b22;border:1px solid var(--edge)}
+.netCounts{margin:12px 0;font-variant-numeric:tabular-nums}
+.netRow{font-size:14px;overflow-wrap:anywhere}
+.netRow b{flex:0 0 25%}
+.netRow small{display:block}
+.netGood{color:var(--mint)}.netPending{color:#ffd08c}
+@media(max-width:480px){.copyCheck{align-items:flex-start;flex-direction:column}.netRow b{flex-basis:30%}}
 .deviceEdit{display:grid;grid-template-columns:105px minmax(0,1fr) 138px;align-items:center;gap:10px;margin-top:9px}
 .deviceEdit input:not([type=checkbox]),#code,.network select{font-size:14px;padding:9px;border-radius:8px;background:#101318;border:1px solid #313741;width:100%}
 .deviceEdit input::placeholder{color:#9da6b3}

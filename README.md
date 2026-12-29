@@ -152,6 +152,17 @@ Restart Print Circuit after adding printers in Studio. A generic printer picture
 
 **I see “Not found” or a busy port.**
 
+Click the **connected count** at the top of the board or open **Settings → Connection check**. Leave Studio running. The check updates while you watch and lists missing printers first.
+
+- **No address yet** means Print Circuit hasn’t found a usable address. Zero direct replies means no valid direct answers reached the app. Some printers only send announcements.
+- **Printer unreachable** or **Connection timed out** means the app tried an address. Check the network and any fixed address in Settings.
+- **Identity check failed** means the printer’s certificate could not be verified. **Access refused** means the printer rejected the login. Check the printer in Studio.
+- **Connected** means the printer accepted the connection. A job name or temperature can arrive later.
+
+Choose **Copy report** to share the results. It includes models, connection states and message counts since monitoring started. Repeat replies count separately. It leaves out printer names, addresses, serial numbers, access codes and job details. Nothing is uploaded. Paired screens don’t have this option.
+
+**How do I check the network?**
+
 1. Leave Studio open. Check that the printer has power and shares this computer’s network. Print Circuit retries automatically.
 2. If access is denied on Mac, check [System Settings → Privacy & Security → Local Network](https://support.apple.com/guide/mac-help/mchla4f49138/mac). Allow Print Circuit if listed.
 3. Check that your Wi-Fi lets devices talk to each other. Guest networks can block discovery. Some printers only announce themselves. If those announcements can’t get through and Studio has no saved address, Print Circuit can’t find that printer yet.
@@ -210,7 +221,7 @@ Node tests run offline. The browser checks use sample data and require Python, P
 | Path | Purpose |
 | --- | --- |
 | `studio.mjs`, `lan.mjs`, `addresses.mjs` | Studio inventory, discovery, verified connections and remembered addresses |
-| `monitor.mjs`, `telemetry.mjs` | Connection state and printer reports |
+| `monitor.mjs`, `connections.mjs`, `telemetry.mjs` | Connection state, local connection checks and printer reports |
 | `server.mjs` | Local dashboard and screen pairing |
 | `public/` | Dashboard in `app.js`, preview in `sample.js`, plus `order.js`, `alerts.js`, `notices.js`, `oled.js` and `motion.js` |
 | `public/` styles | Responsive layout in `style.css`, `board.css` and `motion.css` |

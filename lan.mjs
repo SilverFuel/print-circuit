@@ -26,8 +26,9 @@ const searchPacket = [
   'M-SEARCH * HTTP/1.1', 'HOST:' + group + ':2021', 'MAN:"ssdp:discover"',
   'MX:1', 'ST:' + printerType, '', ''
 ].join('\r\n');
+const ignore = () => {};
 
-function announcement(data, ip, direct = false) {
+function announcement(data, ip, direct, track) {
   if (!privateAddress(ip) || data.length > 8192 || !isUtf8(data)) return;
   const [request, ...lines] = data.toString().split(/\r?\n/);
   const response = direct && /^HTTP\/1\.1 200 OK$/i.test(request);
@@ -42,9 +43,12 @@ function announcement(data, ip, direct = false) {
     fields.set(key, line.slice(colon + 1).trim());
   }
   const serial = fields.get('usn');
-  if (fields.get(response ? 'st' : 'nt')?.toLowerCase() !== printerType
-      || fields.get('nts')?.toLowerCase() === 'ssdp:byebye' || !validSerial(serial)) return;
-  if (direct && fields.has('location') && fields.get('location') !== ip) return;
+  if (fields.get('nts')?.toLowerCase() === 'ssdp:byebye') return;
+  if (fields.get(response ? 'st' : 'nt')?.toLowerCase() !== printerType || !validSerial(serial)) return;
+  if (direct && fields.has('location') && fields.get('location') !== ip) {
+    track('conflict', serial);
+    return;
+  }
   // Location and other advertised addresses are untrusted. Use only the sender.
   return { serial, ip, name: label(fields.get('devname.bambu.com')),
     model: label(fields.get('devmodel.bambu.com')) };
@@ -89,7 +93,7 @@ function multicastInterfaces(port) {
 }
 
 // One blocked port must not interrupt the other listener or any live session.
-function listen(port, onFound, onWarning) {
+function listen(port, onFound, onWarning, track) {
   let current, timer, stopped = false, warning = '';
   function report(message) {
     if (message === warning) return;
@@ -103,6 +107,8 @@ function listen(port, onFound, onWarning) {
     try { socket?.close(); } catch { /* May have failed before binding. */ }
   }
   function retry(error, next) {
+    track('port', port, next !== bind ? 'broadcast only' : error?.code === 'EADDRINUSE' ? 'busy' :
+      ['EACCES','EPERM'].includes(error?.code) ? 'blocked' : 'unavailable');
     timer = setTimeout(next, 5000);
     timer.unref();
     report(discoveryWarning(port, error, next !== bind));
@@ -125,7 +131,10 @@ function listen(port, onFound, onWarning) {
         } catch (error) { lastError = error; }
       }
       // Keep accepting broadcasts and retry only if every interface failed.
-      if (joined) report('');
+      if (joined) {
+        track('port', port, lastError ? 'listening on some networks' : 'listening');
+        report('');
+      }
       else retry(lastError, join);
     }
     try {
@@ -133,8 +142,8 @@ function listen(port, onFound, onWarning) {
       socket.on('error', failed);
       socket.on('message', (data, peer) => {
         if (current !== socket) return;
-        const info = announcement(data, peer.address);
-        if (info) onFound(info);
+        const info = announcement(data, peer.address, false, track);
+        if (info) onFound(info, String(port));
       });
       socket.bind(port, '0.0.0.0', join);
     } catch (error) {
@@ -152,8 +161,12 @@ function ipv4Number(address) {
   return address.split('.').reduce((n, byte) => (n << 8) | Number(byte), 0);
 }
 
-function search(onFound, onWarning, needed) {
-  let stopped = false, delay = 5000, next, expiry;
+function dotted(ip) {
+  return [24, 16, 8, 0].map(shift => (ip >>> shift) & 255).join('.');
+}
+
+function search(onFound, onWarning, needed, track) {
+  let stopped = false, delay = 5000, next, expiry, round = 0;
   const sockets = new Set();
 
   function close(socket) {
@@ -170,8 +183,13 @@ function search(onFound, onWarning, needed) {
     next.unref();
     if (!missing) return;
     delay = Math.min(delay * 2, 120000);
-    let sent = false, denied;
+    // Alternate two Bambu-only requests, never a scan of individual hosts.
+    const localBroadcast = ++round % 2 === 0;
+    track('round');
+    let sent = false, denied, open = true;
     function result(error) {
+      if (stopped || !open) return;
+      track(!error ? 'sent' : ['EACCES','EPERM'].includes(error.code) ? 'denied' : 'failed');
       if (!error) sent = true;
       else if (error.code === 'EACCES' || error.code === 'EPERM') denied = error;
     }
@@ -180,12 +198,15 @@ function search(onFound, onWarning, needed) {
       // Ignore incomplete configurations and point-to-point links.
       if (!isIPv4(netmask) || ['0.0.0.0', '255.255.255.255', '255.255.255.254'].includes(netmask)) continue;
       const mask = ipv4Number(netmask), network = ipv4Number(address) & mask;
+      const broadcast = dotted(network | ~mask);
+      if ((~mask & (~mask + 1)) !== 0 || !privateAddress(dotted(network)) || !privateAddress(broadcast)) continue;
+      track('adapter');
       let socket;
-      function send(host, configure) {
+      function send(host, configure, port = 2021, packet = searchPacket) {
         if (!sockets.has(socket)) return;
         try {
           configure();
-          socket.send(searchPacket, 2021, host, result);
+          socket.send(packet, port, host, result);
         } catch (error) { result(error); }
       }
       try {
@@ -195,20 +216,36 @@ function search(onFound, onWarning, needed) {
         socket.on('message', (data, peer) => {
           if (!sockets.has(socket) || peer.address === address || !privateAddress(peer.address)) return;
           const source = ipv4Number(peer.address);
-          if ((source & mask) !== network || source === network || source === (network | ~mask)) return;
-          const info = announcement(data, peer.address, true);
-          if (info) onFound(info);
+          if ((source & mask) !== network || source === network || source === (network | ~mask)) {
+            track('outside');
+            return;
+          }
+          const info = announcement(data, peer.address, true, track);
+          if (info) onFound(info, 'direct');
+          else track('rejected');
         });
         socket.bind(0, address, () => {
+          const enableBroadcast = () => socket.setBroadcast(true);
+          if (localBroadcast) {
+            // A limited broadcast may leave on only the default interface.
+            // Address this adapter's own LAN on both Bambu discovery ports.
+            for (const port of [2021, 1990]) {
+              const packet = ['M-SEARCH * HTTP/1.1', 'HOST: ' + group + ':' + port,
+                'MAN: "ssdp:discover"', 'MX: 1', 'ST: ' + printerType, '', ''].join('\r\n');
+              send(broadcast, enableBroadcast, port, packet);
+            }
+            return;
+          }
           send(group, () => {
             socket.setMulticastInterface(address);
             socket.setMulticastTTL(1);
           });
-          send('255.255.255.255', () => socket.setBroadcast(true));
+          send('255.255.255.255', enableBroadcast);
         });
       } catch (error) { result(error); close(socket); }
     }
     expiry = setTimeout(() => {
+      open = false;
       finish();
       onWarning(!sent && denied ? discoveryWarning('search', denied) : '', 'search');
     }, 3000);
@@ -223,9 +260,9 @@ function search(onFound, onWarning, needed) {
   };
 }
 
-export function discover(onFound, onWarning, needsSearch) {
-  const stops = [2021, 1990].map(port => listen(port, onFound, onWarning));
-  if (needsSearch) stops.push(search(onFound, onWarning, needsSearch));
+export function discover(onFound, onWarning, needsSearch, track = ignore) {
+  const stops = [2021, 1990].map(port => listen(port, onFound, onWarning, track));
+  if (needsSearch) stops.push(search(onFound, onWarning, needsSearch, track));
   return () => { for (const stop of stops) stop(); };
 }
 

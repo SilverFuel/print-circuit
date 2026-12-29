@@ -62,6 +62,15 @@ test('first launch with Studio using UDP 2021 discovers a known printer and reme
   assert.equal(query.socket.port, 0);
   assert.match(query.payload, /^M-SEARCH \* HTTP\/1\.1\r\n/);
   assert.ok(!query.payload.includes(serial) && !query.payload.includes('TEST0001'));
+  const check = () => first.snapshot().connectionCheck;
+  assert.match(check().lines.join(' '), /UDP 2021 busy.*UDP 1990 listening.*Requests sent 2/);
+  assert.equal(check().rows[0].state, 'No address yet');
+  const conflict = ['HTTP/1.1 200 OK','ST: urn:bambulab-com:device:3dprinter:1',
+    'USN: '+serial, 'Location: 192.168.77.111', '', ''].join('\r\n');
+  query.socket.emit('message',Buffer.from(conflict),{address:ip});
+  assert.match(check().rows[0].detail, /conflicting addresses/);
+  assert.match(check().lines.join(' '), /address conflicts 1/);
+  assert.ok(!JSON.stringify(check()).includes(serial));
 
   function reply(usn, address) {
     const data = ['HTTP/1.1 200 OK', 'ST: urn:bambulab-com:device:3dprinter:1',
@@ -70,11 +79,14 @@ test('first launch with Studio using UDP 2021 discovers a known printer and reme
   }
   reply('00M000000000002', '192.168.77.41');
   assert.equal(sessions.length, 0);
+  assert.match(check().lines.join(' '), /Outside Studio list 1/);
   reply(serial, ip);
   assert.deepEqual(sessions.map(s => [s.serial, s.ip]), [[serial, ip]]);
   assert.equal(existsSync(addressFile), false);
   assert.equal(first.snapshot().devices[0].foundIP, undefined);
   sessions[0].onStatus('connected', '');
+  assert.match(check().rows[0].detail,/Direct reply/);
+  assert.ok(!JSON.stringify(check()).includes(ip));
   const { id, foundIP } = first.snapshot().devices[0];
   assert.equal(foundIP, ip);
   assert.deepEqual(JSON.parse(readFileSync(addressFile, 'utf8')), { [id]: { ip, name: 'East bench' } });
@@ -85,7 +97,8 @@ test('first launch with Studio using UDP 2021 discovers a known printer and reme
   assert.equal(sockets.length, socketCount);
   first.stop();
 
-  launch();
+  const second = launch();
+  assert.match(second.snapshot().connectionCheck.rows[0].detail,/Remembered address/);
   assert.equal(sockets.length, socketCount, 'restart should try the verified address first');
   assert.deepEqual(sessions.map(s => [s.serial, s.ip]), [[serial, ip], [serial, ip]]);
 });

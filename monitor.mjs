@@ -1,4 +1,5 @@
 import {AddressBook,localIP} from './addresses.mjs';
+import {ConnectionCheck, failure} from './connections.mjs';
 import {discover, subscribe} from './lan.mjs';
 import {Telemetry} from './telemetry.mjs';
 
@@ -26,6 +27,7 @@ export class Monitor {
   start() {
     if (this.enabled || this.studio.warning) return;
     this.enabled=true;
+    this.check=new ConnectionCheck();
     this.refreshStudio();
     for(const d of this.devices) if(!d.hidden && d.status==='saved') this.connect(d);
     this.syncDiscovery();
@@ -39,21 +41,22 @@ export class Monitor {
       const ip=updates.get(d.row.id);
       if(ip===d.studioIP)continue;
       d.studioIP=ip;
-      if(d.status!=='saved' && ip)this.offerAddress(d,ip);
+      if(d.status!=='saved' && ip)this.offerAddress(d,ip,undefined,'studio');
     }
   }
 
   // Neither a profile edit nor a broadcast can interrupt an active printer.
-  offerAddress(d,ip,name) {
+  offerAddress(d,ip,name,source) {
     if(!this.enabled || !d || d.hidden || d.manual || d.status==='connected' || !localIP(ip))return;
     name=this.addresses.printerName(name);
     if(d.status==='connecting' && ip!==d.automatic) {
-      d.pending={ip,name};
+      d.pending={ip,name,source};
       return;
     }
     d.announcedName=name;
     if(ip===d.automatic)return;
     d.automatic=ip;
+    d.source=source;
     this.connect(d);
   }
 
@@ -74,13 +77,25 @@ export class Monitor {
       this.studioTimer=setInterval(()=>this.refreshStudio(),5000);
       this.studioTimer.unref();
     }
-    this.stopDiscovery=this.transport.discover(({serial,ip,name})=>{
-      this.offerAddress(this.devices.find(p=>p.row.serial===serial),ip,name);
+    const check=this.check;
+    this.stopDiscovery=this.transport.discover(({serial,ip,name},source)=>{
+      const d=this.devices.find(p=>p.row.serial===serial);
+      if(d?.hidden)return;
+      if(source==='direct')check.direct++;
+      else check.announcements++;
+      if(!d){check.unmatched++;return;}
+      this.offerAddress(d,ip,name,source);
     },(msg,port)=>{
       if(msg)this.alerts.set(port,msg);
       else this.alerts.delete(port);
     },()=>this.devices.some(d=>!d.hidden && !d.manual &&
-      (d.status==='searching' || d.status==='disconnected')));
+      (d.status==='searching' || d.status==='disconnected')),(kind,key,status)=>{
+      if(kind==='conflict') {
+        check.conflicts++;
+        const d=this.devices.find(p=>p.row.serial===key);
+        if(d && !d.hidden && !d.manual && d.status==='searching')d.conflict=true;
+      }else check.event(kind,key,status);
+    });
   }
 
   disconnect(d) {
@@ -103,11 +118,13 @@ export class Monitor {
       const saved=this.addresses.entries.get(d.row.id);
       if(saved) {
         d.automatic=saved.ip;
+        d.source='saved';
         d.discoveredName=saved.name;
         // The last verified address wins. Try Studio's alternative on failure.
-        if(localIP(d.studioIP) && d.studioIP!==saved.ip)d.pending={ip:d.studioIP};
+        if(localIP(d.studioIP) && d.studioIP!==saved.ip)d.pending={ip:d.studioIP,source:'studio'};
       } else if(localIP(d.studioIP)) {
         d.automatic=d.studioIP;
+        d.source='studio';
       }
     }
     const ip=d.manual || d.automatic;
@@ -125,6 +142,7 @@ export class Monitor {
         d.status=status;
         d.reason=reason;
         d.since=Date.now();
+        if(status==='connected'){d.previousFailure='';d.conflict=false;}
         if(status==='connected' && !d.manual) {
           // subscribe reports connected only after TLS, login and SUBACK.
           d.pending=null;
@@ -132,6 +150,7 @@ export class Monitor {
           this.addresses.remember(d.row.id,ip,d.discoveredName);
         }
         if(status==='disconnected') {
+          d.previousFailure=failure(reason);
           if(!d.manual && /certificat/i.test(reason)) {
             if(this.addresses.entries.get(d.row.id)?.ip===ip)this.addresses.forget(d.row.id);
             if(d.studioIP===ip)d.studioIP=undefined;
@@ -140,6 +159,7 @@ export class Monitor {
           let delay=/refused|certificat/i.test(reason)?300000:Math.min(60000,3000*2**Math.min(5,d.failures++));
           if(!d.manual && d.pending) {
             d.automatic=d.pending.ip;
+            d.source=d.pending.source;
             d.announcedName=d.pending.name;
             d.pending=null;
             delay=0;
@@ -155,9 +175,12 @@ export class Monitor {
   stop() {
     this.enabled=false;
     this.syncDiscovery();
+    this.check=null;
     for (const d of this.devices) {
       this.disconnect(d);
       d.automatic='';
+      d.source=d.previousFailure='';
+      d.conflict=false;
       d.announcedName='';
       d.failures=0;
     }
@@ -182,7 +205,7 @@ export class Monitor {
         d.automatic='';
         d.announcedName='';
       }
-      if(changed) {d.failures=0;this.connect(d);}
+      if(changed) {d.failures=0;d.previousFailure='';d.conflict=false;this.connect(d);}
     }
     this.syncDiscovery();
   }
@@ -227,6 +250,8 @@ export class Monitor {
     });
     const warnings=[...this.alerts.values()];
     if(owner && this.enabled && this.addresses.warning)warnings.push(this.addresses.warning);
-    return {owner,enabled:this.enabled,warning:this.studio.warning || warnings.join(' '), devices};
+    const state={owner,enabled:this.enabled,warning:this.studio.warning || warnings.join(' '), devices};
+    if(owner && this.enabled)state.connectionCheck=this.check.snapshot(this.devices,!!this.stopDiscovery);
+    return state;
   }
 }

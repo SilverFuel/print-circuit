@@ -1,5 +1,6 @@
 LICENSE.md
 addresses.mjs
+connections.mjs
 lan.mjs
 monitor.mjs
 server.mjs

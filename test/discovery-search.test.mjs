@@ -12,7 +12,7 @@ const reply = ['HTTP/1.1 200 OK', 'ST: urn:bambulab-com:device:3dprinter:1',
   'USN: ' + serial, 'Location: ' + printer, 'DevName.bambu.com: East', ''].join('\r\n');
 
 function simulate(t, network, options = {}) {
-  const listeners = [], searches = [], found = [], warnings = [], sent = [];
+  const listeners = [], searches = [], found = [], warnings = [], sent = [], events = [];
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(os, 'networkInterfaces', () => network);
   t.mock.method(dgram, 'createSocket', () => Object.assign(new EventEmitter(), {
@@ -33,9 +33,9 @@ function simulate(t, network, options = {}) {
     close() { this.closed = true; }
   }));
   const stop = discover(info => found.push(info), (msg, key) => warnings.push([msg, key]),
-    () => options.needed !== false);
+    () => options.needed !== false, (...event) => events.push(event));
   t.after(stop);
-  return { listeners, searches, found, warnings, sent, stop };
+  return { listeners, searches, found, warnings, sent, stop, events };
 }
 
 test('a Bambu-only request uses temporary ports and accepts only valid local replies', t => {
@@ -99,4 +99,28 @@ test('search retries after permission, adapts to Wi-Fi changes, slows down and s
   tick(300000);
   assert.ok(searches[2].closed);
   assert.equal(searches.length, 3);
+});
+
+test('the second search stays on each private subnet and checks both Bambu ports', t => {
+  const { sent, searches, found, events } = simulate(t, {
+    wifi: [lan(wifi)], wired: [{address:'10.50.11.20',netmask:'255.255.252.0'}],
+    bad: [{address:'192.168.1.1',netmask:'255.0.0.0'},
+      {address:'10.0.0.2',netmask:'255.0.255.0'}, lan('127.0.0.1')]
+  }, {busy:true});
+  assert.equal(sent.length, 4);
+  t.mock.timers.tick(3000);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(sent.slice(4).map(s=>[s.host,s.port]), [
+    ['192.168.42.255',2021], ['192.168.42.255',1990],
+    ['10.50.11.255',2021], ['10.50.11.255',1990]
+  ]);
+  for(const {payload,port} of sent.slice(4)) {
+    assert.equal(payload, 'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:'+port+
+      '\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: urn:bambulab-com:device:3dprinter:1\r\n\r\n');
+  }
+  assert.equal(events.filter(([kind])=>kind==='sent').length,8);
+  assert.equal(events.filter(([kind])=>kind==='round').length,2);
+  assert.ok(events.some(([kind,port,state])=>kind==='port' && port===2021 && state==='busy'));
+  searches[2].emit('message',Buffer.from(reply),{address:printer,port:1990});
+  assert.deepEqual(found,[{serial,ip:printer,name:'East',model:''}]);
 });
