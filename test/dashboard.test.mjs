@@ -329,7 +329,7 @@ test('command-line monitoring starts immediately and serves only the approved bo
   await app.listen();
   assert(mon.enabled);
   const owner=endpoints[0];
-  for(const file of ['/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/planner.css','/supplies.css','/records.css','/workshop.css']){
+  for(const file of ['/help.js','/care.js','/care.css','/store.js','/search.js','/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/planner.css','/supplies.css','/records.css','/workshop.css']){
     assert.equal((await owner(file)).status,200,file);
   }
   for(const file of ['/server.mjs','/retired.json','/custom.js','/images/../style.css']){
@@ -412,7 +412,7 @@ test('paired screen removes sensitive details on loss, retaining the key only fo
     if(!state)throw Error('Disconnected');
     return {status:state,body:{owner:false,devices:[]}};
   },[],'screen-key');
-  const fields=['modal','fleet','detail','finish','topRail','bottomRail','floating'];
+  const fields=['modal','fleet','detail','finish','leaders','projectSupport','topRail','bottomRail','floating'];
   for(const response of [0,401]){
     tab.document.title='West bench';
     element('modal').open=true;
@@ -442,4 +442,50 @@ test('paired screens never receive the owner meter or reusable tag aliases',t=>{
   assert.equal(remote.lifetimeAt,undefined);
   assert.equal(remote.units[0].slots[0].tag,undefined);
   assert.equal(remote.units[0].slots[0].material,'PLA');
+});
+
+test('only the owner can recover a prior meter after a disconnect, without reviving live data',t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:10000});
+  const {mon,find,status,connections}=setup(t);
+  mon.start();find();
+  const first=connections[0];
+  first.onReport({print:{printer:{print_time:99}}},true);
+  assert.equal(status().lastMeter,undefined);
+  first.onReport({print:{gcode_state:'RUNNING',printer:{print_time:'315'}}});
+  t.mock.timers.tick(5000);
+  first.onReport({print:{bed_temper:55,printer:{print_time:-1}}});
+  function checkHistory(connection){
+    const local=status();
+    assert.equal(local.connection,connection);
+    assert.equal(local.state,'unknown');
+    assert.equal(local.lifetimeHours,undefined);
+    assert.equal(local.lifetimeAt,undefined);
+    assert.deepEqual(local.lastMeter,{reading:315,timestamp:10000});
+    assert.equal(mon.snapshot(false).devices[0].lastMeter,undefined);
+  }
+  t.mock.timers.tick(91000);
+  checkHistory('stale');
+  first.onStatus('disconnected','Lost connection');
+  checkHistory('disconnected');
+  t.mock.timers.tick(3000);
+  first.onReport({print:{printer:{print_time:888}}});
+  const next=connections[1];
+  next.onReport({print:{printer:{print_time:777}}},true);
+  checkHistory('waiting');
+  assert.equal(status().age,null);
+  next.onReport({print:{bed_temper:27}});
+  checkHistory('live');
+  assert.equal(status().bed.current,27);
+  next.onReport({print:{printer:{print_time:320}}});
+  assert.equal(status().lifetimeHours,320);
+  assert.equal(status().lifetimeAt,Date.now());
+  assert.equal(status().lastMeter,undefined);
+  // No owner poll between the last report and the next connection.
+  t.mock.timers.tick(5000);
+  const timestamp=Date.now();
+  next.onReport({print:{printer:{print_time:321}}});
+  next.onStatus('disconnected','Lost connection');
+  t.mock.timers.tick(3000);
+  assert.equal(status().connection,'waiting');
+  assert.deepEqual(status().lastMeter,{reading:321,timestamp});
 });

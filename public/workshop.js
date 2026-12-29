@@ -1,7 +1,7 @@
 // The workshop is local to the owner's browser. Never mount it on a paired screen.
 (() => {
   'use strict';
-  const tabs = {plan:'Plan',rolls:'Filament',costs:'Costs',history:'History',service:'Service'};
+  const tabs = {plan:'Plan',rolls:'Filament',costs:'Costs',history:'History',standings:'Leaderboard',service:'Service'};
   const pdf = (id,page) => 'https://csm.bblcdn.com/hub/'+id+'.pdf#page='+page;
   const manuals = {
     H2C:pdf('eff78da43720461787dc8bbe5fa0372d',158),
@@ -53,7 +53,7 @@
       (ctx.sample?'Sample data':'Saved in this browser')+'</span>'+closeButton+'</div>'+
       '<nav aria-label="Workshop tools">'+Object.entries(tabs).map(([key,label])=>
         '<button type="button" data-page="'+key+'">'+label+'</button>').join('')+
-      '</nav><div id="shopNotice" role="status"></div><div id="workRoot"></div><p id="dialogError" role="alert"></p>';
+      '</nav><div id="shopNotice" role="status"></div><div id="workRoot"></div><p id="dialogError" role="alert"></p><div class="shopSupport"></div>';
     const nav=dialog.querySelector('nav');
     function open(name){
       if(!Object.hasOwn(tabs,name))return;
@@ -66,6 +66,7 @@
       const page=name==='plan'?window.CircuitPlanner:['rolls','costs'].includes(name)?window.CircuitSupplies:window.CircuitRecords;
       if(!page){root.textContent='This tool could not load. Reopen Print Circuit from the extracted folder.';return;}
       refresh=page.mount(root,ctx,name);
+      dialog.querySelector('.shopSupport').innerHTML=name==='rolls'?'':window.CircuitStore?.footer(ctx)||'';
     }
     current=ctx;
     nav.onclick=event=>open(event.target.dataset.page);
@@ -85,9 +86,11 @@
     };
     try{
       const saving=window.CircuitRecords?.observe(ctx);
+      window.CircuitCare?.observe(ctx);
       if(saving?.catch)saving.catch(problem);
       if(current&&current.sample===ctx.sample){
         current.devices=ctx.devices;
+        current.monitoring=ctx.monitoring;
         if(typeof refresh==='function')refresh(ctx.devices);
       }
     }catch{

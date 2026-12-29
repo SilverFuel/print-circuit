@@ -63,21 +63,41 @@
     return card?.parentElement === editor.fleet ? card : null;
   }
 
+  function focusMoved(card) {
+    if (!card) return;
+    card.focus({preventScroll:true});
+    const reveal = () => {
+      if (editor?.reveal !== reveal || document.activeElement !== card) return;
+      const rect = card.getBoundingClientRect();
+      const top = document.getElementById('arrangeBar').getBoundingClientRect().bottom;
+      const bottom = innerHeight - document.getElementById('bottomRail').getBoundingClientRect().height;
+      if (rect.top < top || rect.bottom > bottom) {
+        card.scrollIntoView({block:'center', inline:'nearest'});
+      }
+    };
+    // During a reshuffle the card starts at its old visual coordinates.
+    // Only reveal the most recent keyboard move once that animation settles.
+    editor.reveal = reveal;
+    const shifts = (card.getAnimations?.() || []).filter(a =>
+      a.effect.getKeyframes().some(frame => frame.transform) && a.effect.getTiming().iterations !== Infinity);
+    if (shifts.length) Promise.allSettled(shifts.map(a => a.finished)).then(reveal);
+    else reveal();
+  }
+
   function commit(card, slot, focus) {
     const id = card.dataset.id;
     move(id, slot);
     editor.onChange(id, slot);
-    if (focus && editor) {
-      const moved = cards().find(el => el.dataset.id === id);
-      moved?.focus({preventScroll:true});
-      moved?.scrollIntoView({block:'nearest', inline:'nearest'});
-    }
+    if (focus && editor) focusMoved(cards().find(el => el.dataset.id === id));
   }
 
   function cancel() {
     const drag = editor?.drag;
     if (!drag) return;
     editor.drag = null;
+    // A release over the same card can still dispatch a click after Escape,
+    // lost capture or blur. Only a completed tap should open the slot picker.
+    editor.suppressClick = true;
     if (drag.frame) cancelAnimationFrame(drag.frame);
     drag.card.classList.remove('dragging');
     drag.target?.classList.remove('dropTarget');
@@ -134,8 +154,8 @@
     const drag = editor.drag;
     if (!drag || e.pointerId !== drag.pointer) return;
     const target = drag.started && tile(document.elementFromPoint(e.clientX, e.clientY));
-    editor.suppressClick = !!drag.started;
     cancel();
+    editor.suppressClick = !!drag.started;
     if (target && target !== drag.card && editor.fleet.contains(drag.card)) {
       commit(drag.card, cards().indexOf(target) + 1, false);
     }

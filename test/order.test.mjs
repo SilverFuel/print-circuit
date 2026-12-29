@@ -131,3 +131,21 @@ test('pointer drag supports touch and mouse, ignores taps and cancels safely',()
   assert.deepEqual(changes,[['a',3],['a',2]]);
   order.end();
 });
+
+test('cancelling over a card suppresses the release click but preserves the next tap',()=>{
+  for (const abort of ['keydown','pointercancel','lostpointercapture']) {
+    const {order,event,changes,cards,document}=edit();
+    document.elementFromPoint=()=>cards.get('a');
+    event('pointerdown','a');
+    event('pointermove','a',{clientX:20});
+    event(abort,'a',{key:'Escape'});
+    event('pointerup','a');
+    assert(event('click','a',{detail:1}).defaultPrevented,abort);
+    assert.equal(cards.get('a').classList.size,0);
+    assert.deepEqual(changes,[]);
+    event('pointerdown','a');
+    event('pointerup','a');
+    assert(!event('click','a',{detail:1}).defaultPrevented);
+    order.end();
+  }
+});

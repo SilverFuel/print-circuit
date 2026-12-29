@@ -35,3 +35,8 @@ jobs:
             python -B $test.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - name: Check Edge, Firefox and WebKit with sample printers
+        run: |
+          python -m playwright install firefox webkit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B test/browsers.py edge firefox webkit

@@ -22,22 +22,23 @@ The preview uses made-up jobs. On your PC, the app uses printer pictures from Ba
 
 - **Settings** lets you rename printers, add locations and uncheck printers you don’t want monitored. **Save changes** keeps these preferences in your browser and leaves Studio unchanged.
 - **Arrange** lets you drag printers or tap one to pick a numbered position. Select **Done** to finish. **My order** restores your layout after sorting.
-- Switch between **Grid view**, **List view** and **Wall view**. Search by printer, model, location or job.
-- Select **Next finish** for the earliest current estimate, or open any printer for progress, temperatures, layers and AMS readings.
+- Switch between **Grid view**, **List view** and **Wall view**. Search by name, model, location, job, material or status. Try “done,” “stuck” or “offline.” Search also handles common typos.
+- **Next finish** opens that printer. Select the arrow beside it to see the full finish order. Open any printer for progress, temperatures, layers and AMS readings.
+- **Leaderboard** shows the highest and lowest recorded success rates. Select it to see how many jobs each score is based on and find the failure log.
 
-Green means printing. The car marks the print percentage and matches the line under **Printing**. Yellow means preparing or paused. A paused print pulses slowly. A moving red outline calls out a pause or an error. A red badge means the print failed. When a print finishes, the badge pulses twice and stays checkered. A separate printer notice stays amber, even if it arrives just as a print ends.
+Green means printing. Yellow calls out a pause. Red means failure or an active error. When a print finishes, the badge pulses twice and stays checkered. A printer notice stays separate from the job. You can see the job name and the reason it stopped together. The line below the flag shows whether the printer is connected.
 
 ## Pick your alerts
 
-1. Select the **bell**. Turn all alerts off, or choose failed prints, pauses, errors during printing and other printer notices. You can hide either scrolling strip and switch off the animated outline.
+1. Select the **bell**. Mute a printer, turn everything off, or choose failures, pauses, errors and other notices. You can hide either scrolling strip and switch off the animated outline.
 2. Select **×** on a strip to dismiss the current alerts without a pop-up. To dismiss one, select **Alerts** and then **Dismiss** next to that printer. The card still shows the real job status. A new problem can alert you again.
-3. For desktop alerts, choose **Enable desktop alerts** on the PC and leave the dashboard open. Print Circuit groups new pauses, failures and blocking errors, limits repeats and stays quiet for routine finishes.
+3. For desktop alerts, choose **Enable desktop alerts** on the PC, pick the types you want and leave the dashboard open. Print Circuit groups new problems, limits repeats and stays quiet for routine finishes.
 
 Try the sample to see the difference. **Luna** is paused, **Neptune** has a blocked nozzle, and **Carbon** has finished.
 
 ## Open the Workshop
 
-Select the toolbox on your PC. You can try all five tools with sample data first.
+Select the toolbox on your PC. You can try all six tools with sample data first.
 
 | Tool | What you can do |
 | --- | --- |
@@ -45,9 +46,26 @@ Select the toolbox on your PC. You can try all five tools with sample data first
 | Filament | Add rolls or import a Spoolman JSON export. Link a roll to a slot or follow a reported RFID tag across slots with matching material. Record usage or weigh the roll to update stock. |
 | Costs | Enter your own rates for material, electricity, machine time, labor, packaging and failed prints. Add a sale price to estimate profit. |
 | History | Look back at jobs the board saw and export them to CSV. Open a printer on the board for the last hour of temperature and humidity readings. |
+| Leaderboard | Compare success rates and time online. Select a printer to see which jobs failed, when and why. Export results to CSV. Only runs tracked through a finish or failure count toward the score. |
 | Service | See total hours and when the meter was last read. Set reminders by date or printing hours, log the work and export a service record. |
 
 These records stay in this browser on this PC. Sample records stay separate. Clearing site data removes your records. Other screens only get the dashboard. The planner reads estimates locally and never uploads a file or starts a print.
+
+### Fix a warning
+
+Open the printer. Each issue has its own help link. When there's no specific repair guide, the link opens Bambu's code lookup or Wiki. On an H2C with a dirty nozzle camera, the link goes to the [cleaning steps on page 168](https://csm.bblcdn.com/hub/eff78da43720461787dc8bbe5fa0372d.pdf#page=168).
+
+After doing the work, select **Log care**. You'll get one checkered flag per issue. Use **Undo** for a mistake. Logging care leaves the printer warning and leaderboard score alone. You can review care in **Service**. Want to learn more? Visit [Bambu Lab Academy](https://bambulab.com/en/support/academy).
+
+### Shop for filament
+
+Open **Workshop → Filament** or **Settings** and choose your store region. In the U.S., **Shop PLA** offers [Polymaker](https://shop.polymaker.com/collections/pla-filament), [ELEGOO](https://us.elegoo.com/collections/pla-filament) and [Bambu Lab](https://us.store.bambulab.com/collections/pla). These are direct store links.
+
+Choose **Shopping rewards** to sign in at Bambu. Use the same account and region at checkout. **My referrals** opens Bambu's printer referral page. Print Circuit never asks for your Bambu password or reads your orders.
+
+### Support Print Circuit (optional)
+
+Print Circuit's creator may earn a Bambu gift card if you use this [U.S. printer referral](https://us.store.bambulab.com/referral/3dprinter?ref=UNJY5ULTWGZY&skr=yes) to buy an eligible printer. It gives no extra discount and doesn't apply to filament. You can also [visit the store without a referral](https://us.store.bambulab.com/) or [read Bambu's rules](https://us.store.bambulab.com/policy/pages/referral-policy).
 
 ### Do hours still count when the board is closed?
 
@@ -114,7 +132,7 @@ node --test test/*.test.mjs
 Get-ChildItem test/*.py | ForEach-Object { python -B $_.FullName }
 ```
 
-Node tests run offline. The browser checks use sample data and require Python, Playwright for Python and installed Chrome. GitHub runs both sets on pushes and pull requests.
+Node tests run offline. The browser checks use sample data and require Python, Playwright for Python and installed Chrome. GitHub checks Chrome, Edge, Firefox and WebKit on pushes and pull requests. See [browser checks](test/browsers.md) for other targets and what they cover.
 
 ### Project files
 
@@ -125,7 +143,7 @@ Node tests run offline. The browser checks use sample data and require Python, P
 | `server.mjs` | Local dashboard and screen pairing |
 | `public/` | Dashboard in `app.js`, preview in `sample.js`, plus `order.js`, `alerts.js`, `notices.js`, `oled.js` and `motion.js` |
 | `public/` styles | Responsive layout in `style.css`, `board.css` and `motion.css` |
-| Workshop | `public/workshop.js` handles navigation and local storage. The planner, supplies and records tools each have a script and stylesheet. |
+| Workshop | `public/workshop.js` handles navigation and local storage. Planner, supplies, care and records each have a script and stylesheet. `help.js` and `store.js` hold external links. |
 | `launcher/`, `test/` | Windows launcher source and verification scripts |
 
 </details>

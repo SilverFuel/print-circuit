@@ -116,6 +116,30 @@ test('printer meter catches up after days offline, skips repeats, respects manua
   assert.doesNotMatch(box.innerHTML,/lower than the saved reading/);
 });
 
+test('a missed meter keeps its original date and cannot displace newer printer or manual readings',()=>{
+  const {ctx,d,api,root,submit,poll,now}=bench();
+  const saved=()=>ctx.read('service').meters.one;
+  Object.assign(d,{connection:'disconnected',lastMeter:{reading:0,timestamp:now-60000}});
+  poll();
+  assert.deepEqual(saved(),{reading:0,timestamp:now-60000,source:'Printer'});
+  assert.equal(api.observedHours(d.id,ctx),0);
+  assert.deepEqual(ctx.read('print-history',[]),[]);
+  Object.assign(d,{connection:'live',state:'unknown',lastMeter:{reading:16,timestamp:now-5000}});
+  poll();
+  assert.equal(saved().reading,16);
+  Object.assign(d,{lifetimeHours:17,lifetimeAt:now-4000});
+  poll();
+  d.connection='waiting';
+  d.lastMeter={reading:999,timestamp:now-4500};
+  poll();
+  assert.deepEqual(saved(),{reading:17,timestamp:now-4000,source:'Printer'});
+  api.mount(root,ctx,'service');
+  submit('meter',{reading:'18'});
+  d.lastMeter={reading:15,timestamp:now-1000};
+  poll();
+  assert.deepEqual(saved(),{reading:18,timestamp:now,source:'Manual'});
+});
+
 test('calendar schedules use local dates and guidance without a published interval stays custom',()=>{
   const {api,root,ctx,click,submit,box}=bench();
   ctx.guides=()=>[{name:'Inspect',note:'<quoted>',url:'https://example.org/guide'}];
@@ -161,4 +185,92 @@ test('CSV export respects time filters, escapes quotes and protects spreadsheet 
   assert.match(result,/"'=untrusted\(\)"/);
   assert.match(result,/"' \+1,""part"""/);
   assert.match(result,/Finished/);
+});
+
+test('availability measures live monitoring intervals once across tabs and excludes suspension, stops and hidden devices',()=>{
+  const {api,tab,ctx,d,tick,poll}=bench(),other=tab();
+  const stats=()=>ctx.read('availability').one;
+  poll();
+  tick(6000);d.connection='disconnected';poll();other.observe(ctx);
+  tick(3000);d.connection='live';poll();
+  assert.equal(stats().watched,9000);
+  assert.equal(stats().online,6000);
+  tick(60000);poll();
+  tick(3000);ctx.monitoring=false;poll();
+  tick(3000);ctx.monitoring=true;poll();
+  tick(3000);d.hidden=true;poll();
+  tick(3000);d.hidden=false;poll();
+  assert.equal(stats().watched,9000);
+  tick(3000);d.connection='stale';poll();
+  tick(3000);poll();
+  assert.equal(stats().watched,15000);
+  assert.equal(stats().online,9000);
+  assert.equal(api.hours(d.id,ctx),null);
+});
+
+test('a failed print logs the first timestamp, accepts a delayed reason once, and exports safely',async()=>{
+  const {api,ctx,root,box,click,d,tick,poll,csv,now}=bench();
+  poll();
+  tick(3000);d.state='failed';poll();
+  tick(3000);d.faultDetail='@fault <code>';poll();poll();
+  const rows=ctx.read('print-history');
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].last,now+3000);
+  assert.equal(rows[0].reason,d.faultDetail);
+  api.mount(root,ctx,'standings');
+  assert.match(box.innerHTML,/Failure log · 1/);
+  assert.match(box.innerHTML,/@fault &lt;code>/);
+  assert.doesNotMatch(box.innerHTML,/<code>/);
+  click('failures-csv');
+  const result=await csv();
+  assert(result.includes(new Date(now+3000).toISOString()));
+  assert.match(result,/"'@fault <code>"/);
+  assert.match(result,/"'=untrusted\(\)"/);
+  assert.match(result,/"' \+1,""part"""/);
+});
+
+test('a pre-existing failure is visible once with missing fields and never counted as an observed result',async()=>{
+  const {api,ctx,root,box,d,tick,poll,click,csv}=bench();
+  Object.assign(d,{state:'failed',job:null,percent:null});
+  poll();tick(3600000);poll();
+  api.mount(root,ctx,'standings');
+  assert.match(box.innerHTML,/Failure log · 1/);
+  assert.match(box.innerHTML,/Report only/);
+  assert.match(box.innerHTML,/Unnamed print/);
+  assert.match(box.innerHTML,/No reason reported/);
+  click('standings-csv');
+  assert.match(await csv(),/\r\n"","'=untrusted\(\)","","Failed","","0","0","0"/);
+  api.mount(root,ctx,'history');
+  assert.match(box.innerHTML,/No runs observed/);
+});
+
+test('standings sort known results, tie fairly, exclude unknown outcomes and filter failures by printer',async()=>{
+  const {api,ctx,root,box,now,click,csv}=bench();
+  ctx.devices=['Alpha','Bravo','Charlie','Delta','Echo','Hidden'].map((name,i)=>({
+    name,id:String(i),model:'P1P',connection:'live',state:'idle',hidden:i===5
+  }));
+  const run=(id,state)=>({id:String(id),state,first:now-4000,last:now-1000,job:'Part '+id});
+  ctx.write('print-history',[
+    run(0,'finished'),run(0,'failed'),run(0,'unknown'),run(1,'finished'),run(1,'finished'),
+    run(2,'finished'),run(3,'finished'),run(4,'paused'),run(5,'failed')
+  ]);
+  ctx.write('availability',{'0':{online:6000,watched:9000}});
+  ctx.write('service',{meters:{'0':{reading:800,source:'Printer',timestamp:now}}});
+  api.mount(root,ctx,'standings');
+  click('standings-csv');
+  const board=(await csv()).split('\r\n');
+  assert.equal(board.length,6);
+  assert.match(board[1],/^"1","Bravo"/);
+  assert.match(board[2],/^"2","Charlie"/);
+  assert.match(board[3],/^"2","Delta"/);
+  assert.match(board[4],/^"4","Alpha","P1P","Idle","50%","2","1","1","66.67%","9","800"/);
+  assert.match(board[5],/^"","Echo"/);
+  assert.doesNotMatch(box.innerHTML,/Hidden/);
+  click('details','1');
+  assert.match(box.innerHTML,/No observed failures for Bravo/);
+  click('details','0');
+  assert.match(box.innerHTML,/Failure log · 1/);
+  click('failures-csv');
+  assert.match(await csv(),/Part 0/);
+  assert.doesNotMatch(await csv(),/Part 5/);
 });

@@ -1,7 +1,7 @@
 dialog.workshop{width:min(1280px,100% - 36px);height:min(910px,94dvh);max-height:94dvh;background:#14171b}
 .workshop .dialogHead{gap:14px;z-index:10}
 .workshop .scope{margin-right:auto;color:var(--dim);font-size:13px}
-.workshop nav{display:flex;align-items:center;overflow:auto;gap:5px;padding:14px 22px 0}
+.workshop nav{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:14px 22px 0}
 .workshop nav button{font-weight:610;font-size:15px;color:#b8c2ce;min-height:44px;padding:0 18px;border-radius:9px}
 .workshop nav button:hover{background:#202830}
 .workshop nav [aria-pressed=true]{color:var(--mint);background:#1c3830}

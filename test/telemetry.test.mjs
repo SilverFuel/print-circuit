@@ -5,6 +5,17 @@ import { Telemetry } from '../telemetry.mjs'
 
 const packed = (current, target) => target * 65536 + current
 
+test('a missing fault field after reconnect is not evidence that maintenance worked',()=>{
+  const printer = new Telemetry('H2C')
+  printer.ingest({print:{gcode_state:'IDLE'}})
+  assert.equal(printer.snapshot().hmsReported,false)
+  assert.equal(printer.snapshot().errorReported,false)
+  printer.ingest({print:{hms:[],print_error:0}})
+  printer.ingest({print:{gcode_state:'FINISH'}})
+  assert.equal(printer.snapshot().hmsReported,true)
+  assert.equal(printer.snapshot().errorReported,true)
+})
+
 test('only recognized printer deltas establish receipt time', () => {
   const sensor = new Telemetry('A2L')
   for (const print of [undefined, null, true, [], {}, { command: 'push_status' },
@@ -29,7 +40,8 @@ test('merge partial reports, honor zero values, return a detached allowlisted sn
   assert.deepEqual(sensor.snapshot(999), {
     state: 'printing', job: 'ring', layer: 63, layers: 136, percent: 50.5, minutes: 56,
     speed: 'Standard', nozzle: { current: 220, target: 220 }, bed: { current: 54.5, target: 0 },
-    chamber: { current: null, target: null }, units: [], fault: null, faultDetail: null, tool: null, updatedAt: 2,
+    chamber: { current: null, target: null }, units: [], fault: null, faultDetail: null, issues: [], tool: null, updatedAt: 2,
+    hmsReported: false, errorReported: false,
   })
   sensor.snapshot().bed.current = 99
   sensor.ingest({ print: { mc_percent: 100, mc_remaining_time: 0 } })
@@ -62,9 +74,11 @@ test('diagnostics persist until each source clears', () => {
   assert.match(sensor.snapshot().fault, /000000FF/)
   sensor.ingest({ print: { print_error: 0 } })
   assert.equal(sensor.snapshot().fault, '1 printer alert')
+  assert.deepEqual(sensor.snapshot().issues, [{ label: 'Printer alert', detail: 'Printer alert · Incomplete HMS code' }])
   sensor.ingest({ print: { hms: [] } })
   assert.equal(sensor.snapshot().fault, null)
   assert.equal(sensor.snapshot().faultDetail, null)
+  assert.deepEqual(sensor.snapshot().issues, [])
 })
 
 test('decode first relevant HMS and prefer active print error, with a code-only fallback', () => {
@@ -79,16 +93,56 @@ test('decode first relevant HMS and prefer active print error, with a code-only 
   assert.doesNotMatch(status.faultDetail, /ignored/)
   if (hasStudio) assert.match(status.faultDetail, /heatbed/i)
   else assert.equal(status.faultDetail, 'HMS 0300-0100-0001-0007')
+  assert.deepEqual(status.issues, [
+    { label: 'HMS 0300-0100-0001-0007', detail: status.faultDetail },
+    { label: 'HMS 0000-0008-0000-00FE', detail: 'HMS 0000-0008-0000-00FE' },
+  ])
   sensor.ingest({ print: { print_error: 0x07008011 } })
   assert.equal(sensor.snapshot().fault, 'Print error 07008011')
   if (hasStudio) assert.match(sensor.snapshot().faultDetail, /filament/i)
   else assert.equal(sensor.snapshot().faultDetail, 'Print error 07008011')
+  assert.deepEqual(sensor.snapshot().issues, [
+    { label: 'Print error 07008011', detail: sensor.snapshot().faultDetail }, ...status.issues,
+  ])
   sensor.ingest({ print: { print_error: 0, hms: [{}] } })
   assert.equal(sensor.snapshot().faultDetail, status.faultDetail)
+  assert.deepEqual(sensor.snapshot().issues, status.issues)
   sensor.ingest({ print: { hms: [progress] } })
   assert.equal(sensor.snapshot().fault, null)
+  assert.deepEqual(sensor.snapshot().issues, [])
   sensor.ingest({ print: { hms: [{ attr: 0xffffffff, code: 0xeeeeeeee }] } })
   assert.equal(sensor.snapshot().faultDetail, 'HMS FFFF-FFFF-EEEE-EEEE')
+})
+
+test('issue lists are detached, deduplicated and replaced when the printer clears individual warnings', () => {
+  const sensor = new Telemetry('P2S')
+  const first = { attr: 8, code: 253, message: 'ignored', label: 'ignored', detail: 'ignored' }
+  const second = { attr: 8, code: 254 }
+  const update = print => { sensor.ingest({ print }); return sensor.snapshot().issues }
+  const issues = update({ print_error: 255, hms: [first, { attr: '8', code: '253' }, { attr: 0, code: 0 }, second] })
+  const error = { label: 'Print error 000000FF', detail: 'Print error 000000FF' }
+  const a = { label: 'HMS 0000-0008-0000-00FD', detail: 'HMS 0000-0008-0000-00FD' }
+  const b = { label: 'HMS 0000-0008-0000-00FE', detail: 'HMS 0000-0008-0000-00FE' }
+  assert.deepEqual(issues, [error, a, b])
+  issues[0].label = issues[1].detail = 'changed'
+  assert.deepEqual(update({ nozzle_temper: 220 }), [error, a, b])
+  assert.deepEqual(update({ hms: [second] }), [error, b])
+  assert.deepEqual(update({ hms: [] }), [error])
+  assert.deepEqual(update({ print_error: 0 }), [])
+})
+
+test('issue cap includes the print error and restores the next HMS entry when it clears', () => {
+  const sensor = new Telemetry('P2S')
+  const hms = Array.from({ length: 20 }, (_, index) => ({ attr: 8, code: index + 1 }))
+  sensor.ingest({ print: { hms, print_error: 255 } })
+  const status = sensor.snapshot()
+  assert.equal(status.issues.length, 12)
+  assert.equal(status.issues[0].label, 'Print error 000000FF')
+  assert.equal(status.issues.at(-1).label, 'HMS 0000-0008-0000-000B')
+  sensor.ingest({ print: { print_error: 0 } })
+  assert.equal(sensor.snapshot().fault, '20 printer alerts')
+  assert.equal(sensor.snapshot().issues.length, 12)
+  assert.equal(sensor.snapshot().issues.at(-1).label, 'HMS 0000-0008-0000-000C')
 })
 
 test('sensorless printers suppress both chamber formats, including the placeholder at 5°C', () => {

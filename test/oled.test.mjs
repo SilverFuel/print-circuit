@@ -17,8 +17,15 @@ function tab(store = new Map()) {
   const listeners = new Map(), styles = new Map(), classes = new Set();
   let dialogOpen = false, mutation;
   const events = {
-    addEventListener: (type,fn) => listeners.set(type,fn),
-    removeEventListener: (type,fn) => { if (listeners.get(type) === fn) listeners.delete(type); },
+    addEventListener(type,fn) {
+      if (!listeners.has(type)) listeners.set(type,new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type,fn) {
+      const set=listeners.get(type);
+      set?.delete(fn);
+      if (!set?.size) listeners.delete(type);
+    },
   };
   const window = {...events, localStorage:{
     getItem:key=>store.get(key) ?? null, setItem:(key,value)=>store.set(key,value),
@@ -44,7 +51,12 @@ function tab(store = new Map()) {
     api, classes, styles, listeners,
     show:(devices=[printer()],connected=true)=>api.observe(devices,true,connected),
     has:name=>classes.has('oled'+name),
-    interact:event=>listeners.get(event)?.(),
+    interact(type,repeat=false) {
+      const event=new Event(type,{cancelable:true});
+      event.repeat=repeat;
+      for (const listener of listeners.get(type)||[]) listener(event);
+      return event;
+    },
     dialog:on=>{dialogOpen=on;mutation?.();},
     position:()=>['x','y'].map(k=>parseInt(styles.get('--shift-'+k),10)),
   };
@@ -175,4 +187,64 @@ test('leaving wall or disabling protection clears all effects, timers and listen
   assert(session.api.enabled());
   assert.equal(session.api.setDelay(30),30);
   assert.equal(session.api.setEnabled(false),false);
+});
+
+test('preview survives motion and dialog focus, then consumes only the next deliberate input',t=>{
+  clock(t);
+  const ui=tab();
+  for (const type of ['click','keydown']) {
+    ui.api.preview();
+    for (const input of ['pointermove','focus','visibilitychange','wheel','touchstart','pointerdown']) {
+      ui.interact(input);
+      assert(ui.classes.has('previewSaver'));
+    }
+    assert(ui.interact('keydown',true).defaultPrevented);
+    assert(ui.classes.has('previewSaver'));
+    const event=ui.interact(type);
+    assert(event.defaultPrevented && event.cancelBubble);
+    assert(!ui.classes.has('previewSaver'));
+    assert(!ui.interact(type).defaultPrevented);
+    assert.equal(ui.listeners.size,0);
+  }
+});
+
+test('preview timeout resets independently and leaves stored wall preferences alone',t=>{
+  const tick=clock(t), store=new Map(), ui=tab(store);
+  ui.api.setEnabled(false);
+  ui.api.setDelay(0);
+  ui.api.preview();
+  tick(0.1);
+  ui.api.preview();
+  tick(0.1);
+  assert(ui.classes.has('previewSaver'));
+  tick(0.1);
+  assert(!ui.classes.has('previewSaver'));
+  assert.equal(ui.listeners.size,0);
+  assert.equal(tab(store).api.enabled(),false);
+  assert.equal(tab(store).api.delay(),0);
+});
+
+test('preview cleanup preserves real saver motion wake and suppresses wake key shortcuts',t=>{
+  const tick=clock(t), ui=tab();
+  ui.show();
+  ui.dialog(true);
+  ui.api.preview();
+  ui.dialog(false);
+  ui.interact('pointermove');
+  ui.interact('focus');
+  assert(ui.classes.has('previewSaver'));
+  ui.api.endPreview();
+  assert(!ui.classes.has('previewSaver'));
+  assert(ui.has('Active'));
+  tick(15);
+  assert(ui.has('Saver'));
+  ui.interact('pointermove');
+  assert(!ui.has('Saver'));
+  tick(15);
+  const key=ui.interact('keydown');
+  assert(key.defaultPrevented && key.cancelBubble);
+  assert(!ui.has('Saver'));
+  assert(!ui.interact('keydown').defaultPrevented);
+  ui.api.setEnabled(false);
+  assert.equal(ui.listeners.size,0);
 });

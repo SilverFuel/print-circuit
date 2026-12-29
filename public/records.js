@@ -59,9 +59,46 @@
     }
     return ok;
   }
+  // Attribute only the short interval up to the next successful dashboard
+  // poll. A suspended tab, stopped monitor or lost server contributes no time.
+  function trackAvailability(ctx,now){
+    const ledger=ctx.read('availability',{})||{};
+    const monitored=new Set();
+    let changed=false;
+    for(const d of devices(ctx)){
+      if(ctx.monitoring===false || !d.connection || d.connection==='saved')continue;
+      monitored.add(d.id);
+      const row=ledger[d.id] ||= {online:0,watched:0};
+      if(row.at>now)continue;
+      const elapsed=now-row.at;
+      if(elapsed>0 && elapsed<=15000){
+        row.watched+=elapsed;
+        if(row.live)row.online+=elapsed;
+      }
+      const live=d.connection==='live' && !(d.age>90000);
+      if(row.at!==now || row.live!==live){
+        row.at=now;
+        row.live=live;
+        changed=true;
+      }
+    }
+    for(const [id,row] of Object.entries(ledger)){
+      if(!monitored.has(id) && row.at!=null && row.at<=now){
+        delete row.at;
+        changed=true;
+      }
+    }
+    if(changed)save(ctx,'availability',ledger);
+  }
+  function failureReason(d){
+    const text=String(d.faultDetail || d.fault || '').trim();
+    return /^(?:print )?failed[.!]?$/i.test(text)?'':text.slice(0,320);
+  }
   function record(ctx,now) {
-    captureReadings(ctx);
+    trackAvailability(ctx,now);
     trackHours(ctx,now);
+    if(ctx.monitoring===false)return;
+    captureReadings(ctx);
     const rows=history(ctx);
     let changed=false;
     for(const d of devices(ctx)){
@@ -83,6 +120,14 @@
       const gap=prior ? at-prior.last : 0;
       const different=prior && ((prior.job && d.job && prior.job!==d.job) ||
         (open(d.state) && Number.isFinite(prior.percent) && Number.isFinite(d.percent) && d.percent+5<prior.percent));
+      if(prior?.state==='failed' && d.state==='failed' && !different){
+        // Status and diagnostic text can arrive in different MQTT reports.
+        if(gap<=minute && !prior.reason && failureReason(d)){
+          prior.reason=failureReason(d);
+          changed=true;
+        }
+        continue;
+      }
       if(prior && open(prior.state)){
         if(gap>3*minute || different || d.state==='idle'){
           prior.state='unknown';
@@ -93,12 +138,19 @@
           prior.state=d.state;
           prior.last=at;
           prior.percent=d.percent ?? prior.percent;
+          if(d.state==='failed')prior.reason=failureReason(d);
           changed=true;
           continue;
         }
       }
       if(open(d.state)){
         rows.unshift({id:d.id,job:d.job||'',state:d.state,percent:d.percent,first:at,last:at});
+        changed=true;
+      }else if(d.state==='failed'){
+        // A failure already on screen at startup can be useful, but its
+        // start and actual failure time are unknown. Exclude it from rates.
+        rows.unshift({id:d.id,job:d.job||'',state:'failed',percent:d.percent,first:at,last:at,
+          reason:failureReason(d),reportOnly:true});
         changed=true;
       }
     }
@@ -112,8 +164,9 @@
     const db=ctx.read('service',{})||{};
     let changed=false;
     for(const d of devices(ctx)){
-      const reading=d.lifetimeHours,timestamp=d.lifetimeAt;
-      if(d.connection!=='live' || !Number.isSafeInteger(reading) || reading<0 ||
+      const {reading,timestamp}=d.connection==='live' && d.lifetimeHours!=null
+        ? {reading:d.lifetimeHours,timestamp:d.lifetimeAt} : d.lastMeter || {};
+      if(!Number.isSafeInteger(reading) || reading<0 ||
           !Number.isSafeInteger(timestamp) || timestamp<=0)continue;
       db.meters ||= {};
       const prior=db.meters[d.id];
@@ -141,7 +194,7 @@
     for(const d of devices(ctx)){
       const row=meters[d.id] || {};
       if(now<row.poll)continue;
-      const active=d.connection==='live' && d.state==='printing' && Number.isFinite(d.age) && d.age<=15000;
+      const active=ctx.monitoring!==false && d.connection==='live' && d.state==='printing' && Number.isFinite(d.age) && d.age<=15000;
       if(!active){
         if(row.at!=null){
           delete row.at;
@@ -166,11 +219,27 @@
     if(ctx.sample){
       // Demo fixtures are generated only for the explicitly selected sample.
       captureReadings(ctx);
-      if(!history(ctx).length){
+      if(!history(ctx).length||!ctx.read('availability',null)){
         const rows=devices(ctx).filter(d=>open(d.state)||completed(d.state)).map((d,i)=>({
           id:d.id,job:d.job||'',state:d.state,percent:d.percent,
+          reason:d.state==='failed'?failureReason(d):'',
           first:now-(i+1)*16*minute,last:now-(completed(d.state)?12*minute:0)
         }));
+        const availability={};
+        const jobs=['Shelf spacer','Bench organizer','Cable clip','Corner guide','Handle'];
+        const reasons=['Filament jam','Bed heating failed','Nozzle blocked'];
+        devices(ctx).forEach((d,i)=>{
+          if(d.connection!=='live')return;
+          const watched=(32+i*3)*hour;
+          availability[d.id]={watched,online:watched-(i*47%143)*minute};
+          for(let j=0;j<12-i%6;j++){
+            const last=now-(4+j*9)*hour;
+            const failed=(i*3+j)%11<i%4;
+            rows.push({id:d.id,job:jobs[(i+j)%jobs.length],state:failed?'failed':'finished',
+              first:last-(47+i)*minute,last,percent:failed?31+i:100,reason:failed?reasons[j%3]:''});
+          }
+        });
+        save(ctx,'availability',availability);
         if(rows.length)save(ctx,historyKey,rows);
       }
       return;
@@ -262,11 +331,14 @@
   }
   function mountHistory(box,ctx){
     const e=ctx.esc, names=new Map(devices(ctx).map(d=>[d.id,d.name]));
-    let range='today',printer='',page=0,previous='';
+    // A saved sample may be from yesterday. Keep the demo useful after midnight.
+    const today=periodStart('today');
+    const emptyDemo=ctx.sample&&!history(ctx).some(r=>!r.reportOnly&&r.last>=today&&r.last<=Date.now());
+    let range=emptyDemo?'all':'today',printer='',page=0,previous='';
     const limit=20;
     function draw(refresh=false){
       const now=Date.now(),start=periodStart(range);
-      const rows=history(ctx).filter(r=>names.has(r.id) && (!printer||printer===r.id) && r.last>=start && r.last<=now)
+      const rows=history(ctx).filter(r=>!r.reportOnly && names.has(r.id) && (!printer||printer===r.id) && r.last>=start && r.last<=now)
         .map(r=>{
           const current=devices(ctx).find(d=>d.id===r.id);
           const stale=!ctx.sample && open(r.state) && (now-r.last>3*minute || current?.connection!=='live' || !open(current.state));
@@ -309,6 +381,138 @@
     return ()=>draw(true);
   }
   const decimal=n=>String(Math.round(n*100)/100);
+  const percent=value=>value==null?'—':decimal(100*value)+'%';
+  const duration=ms=>ms>=hour?decimal(ms/hour)+' h':ms>=minute?Math.floor(ms/minute)+' min':Math.floor(ms/1000)+' s';
+  const statusNames={...states,idle:'Idle',unknown:'Job unknown',unseen:'Not found',searching:'Searching',saved:'Monitoring off',
+    connecting:'Connecting',disconnected:'Disconnected',waiting:'Waiting',stale:'Stale'};
+  function standings(ctx,rows,sort){
+    const ledger=ctx.read('availability',{})||{};
+    const meters=ctx.read('service',{})?.meters||{};
+    const board=new Map();
+    for(const d of devices(ctx)){
+      const stats=ledger[d.id]||{};
+      const watched=Number.isFinite(stats.watched)?stats.watched:0;
+      const online=watched>0 && Number.isFinite(stats.online)?stats.online/watched:null;
+      const status=statusNames[d.connection==='live'?d.state:d.connection]||'Unknown';
+      board.set(d.id,{id:d.id,name:d.name,model:d.model,status,online,watched,meter:meters[d.id],
+        finished:0,failed:0,count:0,rate:null});
+    }
+    for(const r of rows){
+      const p=board.get(r.id);
+      if(!p || r.reportOnly || !completed(r.state))continue;
+      p[r.state]++;
+      p.count++;
+      p.rate=p.finished/p.count;
+    }
+    const byRate=(a,b)=>b.rate-a.rate || a.failed-b.failed || b.count-a.count;
+    const compare=(a,b)=>sort==='fewest'?a.failed-b.failed || b.count-a.count:
+      sort==='most'?b.finished-a.finished || a.failed-b.failed:byRate(a,b);
+    const result=[...board.values()].sort((a,b)=>Number(!!b.count)-Number(!!a.count) ||
+      compare(a,b) || String(a.name).localeCompare(b.name,undefined,{numeric:true}));
+    result.forEach((p,i)=>{
+      if(p.count)p.rank=i && !compare(result[i-1],p)?result[i-1].rank:i+1;
+    });
+    return result;
+  }
+  function mountStandings(box,ctx){
+    const e=ctx.esc,limit=12;
+    let printer='',sort='rate',page=0,previous='',query='';
+    function draw(refresh=false){
+      const rows=history(ctx);
+      const board=standings(ctx,rows,sort);
+      const names=new Map(board.map(p=>[p.id,p.name]));
+      if(!names.has(printer))printer='';
+      const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const failed=rows.filter(r=>names.has(r.id) && r.state==='failed' && (!printer||r.id===printer))
+        .filter(r=>{
+          if(!terms.length)return true;
+          const text=[names.get(r.id),r.job,r.reason].join(' ').toLowerCase();
+          return terms.every(term=>text.includes(term));
+        })
+        .sort((a,b)=>b.last-a.last);
+      page=Math.min(page,Math.max(0,Math.ceil(failed.length/limit)-1));
+      const visible=failed.slice(page*limit,page*limit+limit);
+      const signature=JSON.stringify([board.map(p=>[p.id,p.name,p.status,p.finished,p.failed,
+        percent(p.online),duration(p.watched),p.meter]),visible,failed.length]);
+      if(refresh && (signature===previous || box.contains(document.activeElement)))return;
+      previous=signature;
+      const options=[['rate','Success rate'],['fewest','Fewest failures'],['most','Most finished']];
+      const help=sort==='rate'?'Higher success rate wins. Ties favor fewer failures, then more runs.':
+        sort==='fewest'?'Ties favor more completed runs.':'Ties favor fewer failures.';
+      const row=p=>{
+        const meter=Number.isFinite(p.meter?.reading)?p.meter:null;
+        const detail=meter?(meter.lower?'Check reading':meter.source||'Saved'):'No reading';
+        const reading=meter?decimal(meter.reading)+' h':'—';
+        return '<button type="button" data-rec="details" data-key="'+e(p.id)+'" class="rc-place" aria-pressed="'+(printer===p.id)+'">'+
+          '<span class="rc-position">'+(p.rank??'—')+'</span>'+
+          '<span class="rc-identity"><b>'+e(p.name)+'</b><small>'+e(p.model)+' · '+e(p.status)+'</small></span>'+
+          '<span class="rc-score"><b>'+percent(p.rate)+'</b><small>'+p.count+(p.count===1?' result':' results')+'</small></span>'+
+          '<span class="rc-good">'+p.finished+'<small>Finished</small></span>'+
+          '<span class="'+(p.failed?'rc-bad':'')+'">'+p.failed+'<small>Failed</small></span>'+
+          '<span>'+percent(p.online)+'<small>'+(p.watched?duration(p.watched)+' tracked':'No data')+'</small></span>'+
+          '<span title="'+(meter?e(date(meter.timestamp)+' '+time(meter.timestamp)):'')+'">'+reading+'<small>'+e(detail)+'</small></span></button>';
+      };
+      box.innerHTML='<div class="rc-head"><h3>Printer standings</h3><div class="rc-actions">'+
+        '<select name="ranking" aria-label="Rank printers by">'+options.map(([k,v])=>
+          '<option value="'+k+'" '+(sort===k?'selected':'')+'>'+v+'</option>').join('')+'</select>'+
+        button('standings-csv','Export standings')+'</div></div>'+
+        '<p>'+(ctx.sample?'Sample results. ':'')+'Only runs observed through a finish or failure count. '+help+' Select a printer for its failure log.</p>'+
+        '<div class="rc-list rc-board"><div class="rc-place rc-labels"><span>#</span><span>Printer</span><span>Success</span>'+
+        '<span>Finished</span><span>Failed</span><span>Online</span><span>Lifetime</span></div>'+board.map(row).join('')+'</div>'+
+        '<p>Online shows the share of monitored time with fresh readings. Gaps over 15 seconds and stopped monitoring are excluded. Lifetime hours come from the last saved meter reading.</p>'+
+        '<div class="rc-head rc-failure-head"><h3>Failure log · '+failed.length+'</h3><div class="rc-actions">'+
+        '<input type="search" name="failureQuery" placeholder="Find a job or issue" aria-label="Search failures" maxlength="128" value="'+e(query)+'">'+printerSelect(ctx,printer,true)+
+        button('failures-csv','Export failures',failed.length?'':'disabled')+'</div></div>'+
+        (failed.length?'<div class="rc-list"><div class="rc-failure rc-labels"><span>First seen</span><span>Printer</span><span>Print job</span><span>Reported issue</span></div>'+
+          visible.map(r=>'<div class="rc-failure"><span>'+e(date(r.last))+'<small>'+e(time(r.last))+'</small></span>'+
+            '<b>'+e(names.get(r.id))+'</b><span>'+e(r.job||'Unnamed print')+'<small>'+
+            (r.reportOnly?'Report only':Number.isFinite(r.percent)?'At '+Math.round(r.percent)+'%':'')+'</small></span>'+
+            '<span>'+e(r.reason||'No reason reported')+'<small>'+(window.CircuitHelp?.repair(board.find(p=>p.id===r.id)?.model,r.reason)||'')+'</small></span></div>').join('')+'</div>':
+          '<div class="rc-empty">'+(terms.length?'No matching failures.':'No observed failures for '+e(names.get(printer)||'these printers')+'.')+'</div>')+
+        (failed.length>limit?'<div class="rc-actions">'+button('prev','Previous',page?'':'disabled')+
+          '<small>Page '+(page+1)+' of '+Math.ceil(failed.length/limit)+'</small>'+button('next','Next',(page+1)*limit>=failed.length?'disabled':'')+'</div>':'')+
+        (failed.some(r=>r.reportOnly)?'<p>“Report only” means the dashboard first saw the job after it failed. It stays out of the standings.</p>':'');
+      box.oninput=event=>{
+        const input=event.target;
+        if(input.name!=='failureQuery'||event.isComposing)return;
+        query=input.value;
+        page=0;
+        const caret=input.selectionStart;
+        draw();
+        const next=box.querySelector('input[name=failureQuery]');
+        next.focus({preventScroll:true});
+        next.setSelectionRange(caret,caret);
+      };
+      box.onchange=event=>{
+        const field=event.target;
+        if(field.name==='failureQuery')return;
+        if(field.name==='ranking')sort=field.value;
+        if(field.name==='printer'){printer=field.value;page=0;}
+        draw();
+      };
+      box.onclick=event=>{
+        const target=event.target.closest('[data-rec]');
+        const action=target?.dataset.rec;
+        if(action==='standings-csv')return download(ctx,'standings',[
+          ['Rank','Printer','Model','Status','Success rate','Outcomes','Finished','Failed','Online','Monitored seconds','Lifetime hours','Meter source','Meter reading (UTC)'],
+          ...board.map(p=>[p.rank,p.name,p.model,p.status,p.rate==null?'':percent(p.rate),p.count,p.finished,p.failed,
+            p.online==null?'':percent(p.online),Math.floor(p.watched/1000),p.meter?.reading,p.meter?.source,
+            p.meter?.timestamp?new Date(p.meter.timestamp).toISOString():''])]);
+        if(action==='failures-csv')return download(ctx,'failures',[
+          ['First observed failure (UTC)','Printer','Job','Progress (%)','Reported issue','Observed active run'],
+          ...failed.map(r=>[new Date(r.last).toISOString(),names.get(r.id),r.job,r.percent,r.reason||'No reason reported',r.reportOnly?'No':'Yes'])]);
+        if(action==='details'){
+          printer=printer===target.dataset.key?'':target.dataset.key;
+          page=0;
+        }else if(action==='prev' || action==='next')page+=action==='prev'?-1:1;
+        else return;
+        draw();
+        box.querySelector('.rc-failure-head')?.scrollIntoView({block:'start'});
+      };
+    }
+    draw();
+    return ()=>draw(true);
+  }
   function due(task,reading,today){
     const byHours=task.kind==='hours';
     const target=byHours ? Number(task.from)+task.every : addDays(task.from,task.every);
@@ -386,6 +590,8 @@
         mode==='remove'&&task?'<div class="rc-editor"><b>Remove '+e(task.name)+' from the schedule?</b><p>The service log will stay here.</p><div class="rc-actions">'+
         button('confirm','Remove schedule','class="rc-bad"')+button('cancel','Cancel')+'</div></div>':'';
       box.innerHTML=(mode?'':'<div class="rc-fleet" aria-label="Lifetime print hours">'+overview+'</div>')+
+        '<div class="fixLinks">'+(window.CircuitHelp?.care(printer.model)||'')+(window.CircuitHelp?.learn()||'')+'</div>'+
+        (!mode&&window.CircuitCare?window.CircuitCare.summary(ctx):'')+
         '<div class="rc-head">'+printerSelect(ctx,id)+'<span>'+(ctx.sample?'Sample · ':'')+e(printer.model)+' · Saved in this browser</span></div>'+
         '<div class="rc-meter"><div><small>Printer meter</small><b>'+meterLabel+'</b><small>'+last+'</small></div>'+
         '<form data-form="meter"><label>Current printer hours<input type="number" name="reading" min="0" max="10000000" step="any" required placeholder="Hours"></label><button>Save reading</button></form>'+
@@ -475,7 +681,18 @@
     const box=root.querySelector('.rc-records');
     if(!devices(ctx).length)box.innerHTML='<p>No visible printers.</p>';
     else if(tab==='service')return mountService(box,ctx);
+    else if(tab==='standings')return mountStandings(box,ctx);
     else return mountHistory(box,ctx);
   }
-  window.CircuitRecords=Object.freeze({mount,observe,chart,hours,observedHours});
+  function leaders(ctx){
+    const rows=standings(ctx,history(ctx),'rate').filter(p=>p.count);
+    const top=rows[0],last=rows.at(-1);
+    const mark=(p,label)=>'<span class="rankStat"><small>'+label+'</small><b>'+ctx.esc(p.name)+'</b><strong>'+percent(p.rate)+'</strong><em>'+p.finished+'/'+p.count+'</em></span>';
+    if(!top)return '<span class="rankNote">Standings start with the first tracked result.</span>';
+    if(rows.length===1)return mark(top,'Only scored printer');
+    if(top.rank===last.rank)return '<span class="rankNote">'+rows.length+' printers tied at '+percent(top.rate)+'</span>';
+    const label=(row,title)=>rows.some(other=>other!==row&&other.rank===row.rank)?'Tied '+title.toLowerCase():title;
+    return mark(top,label(top,'Best'))+mark(last,label(last,'Lowest'));
+  }
+  window.CircuitRecords=Object.freeze({mount,observe,chart,hours,observedHours,leaders});
 })();

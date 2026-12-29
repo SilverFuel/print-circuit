@@ -61,7 +61,11 @@ function detail(label, text) {
   return label + ' · ' + summary
 }
 
+const maxIssues = 12
+
 function hmsAlert(model, items) {
+  // Keep the legacy summary count, but show each identifiable issue only once.
+  const issues = new Map()
   let count = 0
   let first = null
   let valid = items.length === 0
@@ -70,18 +74,26 @@ function hmsAlert(model, items) {
     const code = integer(row.code)
     if (attr === null && code === null) continue
     valid = true
+    let label = 'Printer alert'
+    let message = 'Printer alert · Incomplete HMS code'
     if (attr !== null && code !== null) {
       const key = hex8(attr) + hex8(code)
       // First-layer inspection is progress. Empty Studio entries are silent.
       if (key === '0C0003000003000B' || key === '0000000000000000') continue
       const text = description(model, key)
       if (text === '') continue
-      first ??= detail('HMS ' + key.match(/.{4}/g).join('-'), text)
+      label = 'HMS ' + key.match(/.{4}/g).join('-')
+      message = detail(label, text)
+      first ??= message
     }
+    if (issues.size < maxIssues) issues.set(label, { label, detail: message })
     count++
   }
   if (!valid) return undefined
-  return count ? { label: count + (count === 1 ? ' printer alert' : ' printer alerts'), detail: first } : null
+  return count ? {
+    label: count + (count === 1 ? ' printer alert' : ' printer alerts'),
+    detail: first, issues: [...issues.values()],
+  } : null
 }
 
 function wifiHeartbeat(p) {
@@ -421,6 +433,7 @@ export class Telemetry {
     }
     const error = integer(p.print_error)
     if (error !== null) {
+      s.errorReported = true
       const code = hex8(error)
       this.#error = error ? {
         label: 'Print error ' + code,
@@ -431,6 +444,7 @@ export class Telemetry {
     if (Array.isArray(p.hms)) {
       const alert = hmsAlert(this.#model, p.hms)
       if (alert !== undefined) {
+        s.hmsReported = true
         this.#hms = alert
         changed = true
       }
@@ -447,8 +461,11 @@ export class Telemetry {
     // The caller owns freshness. Never count down minutes from receipt time.
     const { tool, nozzle, source } = this.#tools.snapshot(this.#status.nozzle, this.#filaments.legacySource)
     const alert = this.#error ?? this.#hms
+    const issues = this.#hms?.issues ?? []
     return structuredClone({
       ...this.#status, tool, nozzle, fault: alert?.label ?? null, faultDetail: alert?.detail ?? null,
+      hmsReported: this.#status.hmsReported === true, errorReported: this.#status.errorReported === true,
+      issues: this.#error ? [this.#error, ...issues].slice(0, maxIssues) : issues,
       units: this.#filaments.snapshot(source),
     })
   }

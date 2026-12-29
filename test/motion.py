@@ -49,6 +49,13 @@ with sync_playwright() as playwright:
     assert paused.locator('.paused').evaluate('el=>getComputedStyle(el).animationName') == 'caution'
     assert paused.locator('.issueEdge rect').evaluate('el=>getComputedStyle(el).animationName') == 'trace'
     assert failed.locator('.issueEdge rect').evaluate('el=>getComputedStyle(el).animationName') == 'trace'
+    for card, color in [(paused, '255 196 46'),(failed, '255 55 76'),(cards.first,'60 231 164')]:
+        assert card.evaluate("el=>getComputedStyle(el,'::before').animationName")=='ambient'
+        assert card.evaluate("el=>getComputedStyle(el).getPropertyValue('--halo').trim()")==color
+        assert 'waveFlag' in card.locator('.flag').evaluate("el=>getComputedStyle(el,'::after').animationName")
+    assert paused.locator('.issueEdge rect').evaluate('el=>getComputedStyle(el).stroke')=='rgb(255, 213, 102)'
+    assert failed.locator('.issueEdge rect').evaluate('el=>getComputedStyle(el).stroke')=='rgb(255, 89, 103)'
+    assert finished.first.evaluate("el=>getComputedStyle(el,'::before').content")=='none'
     page.evaluate('read(0,{percent:68})')
     bars = cards.first.locator('.miniTrack i,.track i')
     assert bars.count() == 2
@@ -84,6 +91,7 @@ with sync_playwright() as playwright:
     page.evaluate("read(0,{state:'finished',percent:100})")
     assert page.locator('[data-id=example0]').evaluate('el=>pulses(el).length') == 0
     assert page.locator('.issueEdge rect').evaluate('el=>getComputedStyle(el).animationName') == 'none'
+    assert paused.evaluate("el=>getComputedStyle(el,'::before').animationName")=='none'
     assert not errors, errors
     browser.close()
     print('Passed: paired progress, caution, edge, finish pulses, next finish, movement, reconnect and reduced motion.')

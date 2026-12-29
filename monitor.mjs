@@ -8,6 +8,15 @@ export function localIP(ip) {
   return a===10 || (a===192 && b===168) || (a===172 && b>=16 && b<32);
 }
 
+// A browser may miss an entire session between polls. Keep only the validated
+// meter and its original receipt time, separate from each new live session.
+function latestMeter(d,data) {
+  if(data?.lifetimeAt>(d.lastMeter?.timestamp??0)) {
+    return {reading:data.lifetimeHours,timestamp:data.lifetimeAt};
+  }
+  return d.lastMeter;
+}
+
 export class Monitor {
   constructor(studio,transport={discover,subscribe}) {
     this.studio = studio;
@@ -39,6 +48,7 @@ export class Monitor {
     d.generation=(d.generation||0)+1;
     d.status='saved';
     d.reason='';
+    d.lastMeter=latestMeter(d,d.telemetry?.snapshot());
     d.telemetry=null;
     d.since=Date.now();
   }
@@ -126,10 +136,12 @@ export class Monitor {
         Object.assign(data,{state:'unknown',job:null,percent:null,minutes:null,layer:null,layers:null,estimateAt:null});
       }
       if(connection==='searching' && now-d.since>45000)connection='unseen';
+      const lastMeter=owner && (connection!=='live' || data?.lifetimeAt==null) && latestMeter(d,data);
       return {
         id:d.row.id,model:d.row.model,name:d.alias || d.discoveredName || d.row.label,location:d.location,
         connection,age,reason:d.reason||'',
         ...(owner ? {hidden:d.hidden,manual:d.manual,alias:d.alias,original:d.discoveredName || d.row.label}:{}),
+        ...(lastMeter ? {lastMeter:{...lastMeter}} : {}),
         ...(connection==='live' ? data : {state:'unknown'})
       };
     });

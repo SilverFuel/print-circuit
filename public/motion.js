@@ -60,7 +60,7 @@
     el.dataset.printer = id;
     el.dataset.state = state;
     el.dataset.progress = percent ?? '';
-    if (!canMove()) return;
+    if (!canMove() || document.body.classList.contains('stillFlags')) return;
     if (!same && el.id === 'detail') el.animate(lift,{duration:240,easing:ease});
     if (last === 'printing' && state === 'printing' && from && percent != null && +from !== percent) {
       for (const bar of el.querySelectorAll('.miniTrack i,.track i')) {

@@ -32,6 +32,21 @@ with sync_playwright() as pw:
         assert not errors, errors
 
     fits()
+    store = p.locator('.sp-store')
+    store.locator('select').select_option('eu')
+    p.evaluate("draw('rolls')")
+    assert store.locator('select').input_value() == 'eu'
+    assert not store.locator('.storeInvite').count()
+    store.locator('select').select_option('us')
+    # Use a private clipboard stub even in a temporary browser.
+    p.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>window.invite=value},configurable:true})")
+    click('Copy invite')
+    invite = p.evaluate('window.invite')
+    assert 'gift card' in invite and invite.endswith(store.locator('a[rel~=sponsored]').get_attribute('href'))
+    p.evaluate("Object.defineProperty(navigator,'clipboard',{value:null,configurable:true})")
+    click('Copy invite')
+    assert store.locator('textarea').input_value() == invite
+    fits()
     click('+ Add roll')
     fits()
     p.locator('[name=brand]').fill('Kite')

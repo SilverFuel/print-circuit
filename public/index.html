@@ -14,15 +14,20 @@
   <link rel="stylesheet" href="planner.css">
   <link rel="stylesheet" href="supplies.css">
   <link rel="stylesheet" href="records.css">
+  <link rel="stylesheet" href="care.css">
   <script defer src="sample.js"></script>
+  <script defer src="search.js"></script>
   <script defer src="order.js"></script>
   <script defer src="alerts.js"></script>
   <script defer src="notices.js"></script>
   <script defer src="oled.js"></script>
   <script defer src="motion.js"></script>
   <script defer src="planner.js"></script>
+  <script defer src="store.js"></script>
   <script defer src="supplies.js"></script>
   <script defer src="records.js"></script>
+  <script defer src="help.js"></script>
+  <script defer src="care.js"></script>
   <script defer src="workshop.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -32,13 +37,13 @@
     <button id="home" aria-label="Print Circuit overview"><img src="mark.svg" alt=""><span>Print <em>Circuit</em></span></button>
     <div id="finish"></div>
     <div id="signal"></div><div id="tools"></div>
-  </div></header>
+  </div><div id="leaders" class="wrap" hidden></div></header>
   <main class="wrap">
     <div id="notice" role="status"></div>
     <section id="overview">
       <div class="title"><h1>Timing board</h1>
         <div class="actions">
-          <label class="search"><input id="search" type="search" placeholder="Printer, job or location" aria-label="Find a printer, print job or location" autocomplete="off"></label>
+          <label class="search"><input id="search" type="search" placeholder="Search printers, jobs…" aria-label="Search by name, model, job, location, material or status" autocomplete="off" maxlength="128"></label>
           <button class="btn" id="arrange" data-do="arrange">Arrange</button>
           <div class="seg" id="layout"></div>
         </div>
@@ -56,6 +61,7 @@
       <div id="fleet"></div>
     </section>
     <section id="detail" hidden></section>
+    <div id="projectSupport"></div>
     <div id="pair" hidden></div>
   </main>
   <aside id="bottomRail" hidden class="rail" aria-label="Printer alerts at bottom"></aside>

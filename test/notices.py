@@ -60,7 +60,21 @@ with sync_playwright() as p:
     click('[data-do=restoreAlerts]')
     page.keyboard.press('Escape')
     assert get('.card.flagged').count()==2
-    assert get('.racer').count()==5
+    assert get('.racer').count()==0
+    assert get('.track.flow').count()==5
+    assert get('.track.flow i').first.evaluate("el=>getComputedStyle(el,'::after').animationName")=='progressPass'
+    click('[data-do=desktop]')
+    click('.noticeSettings details:first-of-type summary')
+    click('[data-allow=example2]')
+    assert 'Luna' not in get('#topRail').text_content() and 'Neptune' in get('#topRail').text_content()
+    click('[data-allow=example2]')
+    click('.noticeSettings details:last-of-type summary')
+    toggle('desktop_failed')
+    assert page.evaluate("()=>rules().allowed(demo.devices[8])&&!rules().desktop(demo.devices[8])")
+    toggle('glow')
+    assert get('.card').first.evaluate("el=>getComputedStyle(el,'::before').content")=='none'
+    toggle('glow')
+    click('#modal [data-do=close]')
     page.evaluate("""() => {
       const d=demo.devices[2];
       rules().dismiss([d]);d.state='printing';d.fault=null;render();

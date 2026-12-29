@@ -18,7 +18,7 @@
   let saverMinutes = delays.includes(savedDelay) ? savedDelay : 15;
   let enabled = read(enabledKey) !== 'off';
   let wall = false, active = false, canRest = false, previous = '';
-  let lastActivity = 0, shiftTimer, idleTimer, dialogs;
+  let lastActivity = 0, shiftTimer, idleTimer, previewTimer, dialogs;
   let x = 0, y = 0, dx = 1, dy = 1;
 
   // Traverse a 7 by 7 square in single-pixel steps, including turns. No
@@ -48,12 +48,41 @@
     if (pending.length) idleTimer = setTimeout(refresh, Math.min(...pending) - elapsed);
   }
 
-  function wake() {
+  function wake(event) {
     if (!active) return;
+    // The key that wakes the display must not activate a focused control.
+    if (event?.type === 'keydown' && body.classList.contains('oledSaver')) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
     lastActivity = Date.now();
     // A pointer can report many times per second. While bright, the
     // pending timer will use the new activity time at its next check.
     if (body.classList.contains('oledDim')) refresh();
+  }
+  function endPreview() {
+    if (previewTimer === undefined) return;
+    clearTimeout(previewTimer);
+    previewTimer = undefined;
+    window.removeEventListener('click', dismiss, true);
+    window.removeEventListener('keydown', dismiss, true);
+    body.classList.remove('previewSaver');
+    wake();
+  }
+  function dismiss(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) endPreview();
+  }
+  function preview() {
+    endPreview();
+    wake();
+    body.classList.add('previewSaver');
+    // Closing a dialog can trigger focus and pointer movement in Firefox.
+    // Wait for a complete click/tap so it can't land on a control underneath.
+    window.addEventListener('click', dismiss, true);
+    window.addEventListener('keydown', dismiss, true);
+    previewTimer = setTimeout(endPreview, 12000);
   }
   function shown() {
     if (!document.hidden) wake();
@@ -67,7 +96,7 @@
       root.setProperty('--shift-x', '0px');
       root.setProperty('--shift-y', '0px');
       shiftTimer = setInterval(shift, minute);
-      for (const event of interactions) window.addEventListener(event, wake, {capture:true, passive:true});
+      for (const event of interactions) window.addEventListener(event, wake, {capture:true, passive:event!=='keydown'});
       document.addEventListener('visibilitychange', shown);
       dialogs = new MutationObserver(wake);
       dialogs.observe(body, {attributes:true, attributeFilter:['open'], subtree:true});
@@ -116,6 +145,6 @@
     return saverMinutes;
   }
   window.PrintCircuitOLED = Object.freeze({
-    enabled: () => enabled, delay: () => saverMinutes, setEnabled, setDelay, observe,
+    enabled: () => enabled, delay: () => saverMinutes, setEnabled, setDelay, observe, preview, endPreview,
   });
 })();

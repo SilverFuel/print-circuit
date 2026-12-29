@@ -43,7 +43,7 @@ def main():
             for width in (320, 390, 768, 1024, 1440):
                 page.set_viewport_size({'width': width, 'height': 860})
                 bad = page.evaluate("""() => [...document.querySelectorAll(
-                  '.workshop,.rc-records,.rc-task,.rc-editor,.rc-meter,.rc-head,.rc-row,.rc-trace,.rc-charts'
+                  '.workshop,.rc-records,.rc-task,.rc-editor,.rc-meter,.rc-head,.rc-row,.rc-trace,.rc-charts,.rc-place,.rc-failure'
                 )].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)""")
                 assert not bad, (width, bad)
 
@@ -69,9 +69,35 @@ def main():
         page.evaluate("exerciseRecords('chart')")
         assert page.locator('.rc-trace svg').count() >= 4
         sizes()
+        page.evaluate("exerciseRecords('standings')")
+        assert page.locator('button.rc-place').count() == 11
+        assert page.locator('.rc-failure:not(.rc-labels)').count() > 1
+        sizes()
+        page.locator('select[name=ranking]').select_option('fewest')
+        page.locator('input[name=failureQuery]').press_sequentially('neptune blocked')
+        assert page.locator('.rc-failure:not(.rc-labels)').count()==1
+        assert 'Camera mount' in page.locator('.rc-failure:not(.rc-labels)').inner_text()
+        page.locator('input[name=failureQuery]').fill('')
+        page.locator('.rc-place[data-key=example8]').tap()
+        assert page.locator('.rc-failure-head select').input_value() == 'example8'
+        assert 'Nozzle blocked' in page.locator('.rc-failure:not(.rc-labels)').first.inner_text()
+        page.locator('.rc-failure-head select').select_option('example10')
+        assert 'Echo' in page.locator('.rc-empty').inner_text()
+        # Check the packaged Workshop entry as well as the isolated forms.
+        page.evaluate('document.querySelector("dialog[open]").remove()')
+        page.locator('[data-do=workshop]').tap()
+        page.locator('[data-page=standings]').tap()
+        page.locator('button.rc-place[data-key=example8]').tap()
+        with page.expect_download() as download:
+            page.locator('[data-rec=failures-csv]').tap()
+        result = download.value
+        assert 'sample-failures' in result.suggested_filename
+        data = result.path().read_text(encoding='utf-8-sig')
+        assert 'Neptune' in data and 'Nozzle blocked' in data and 'Atlas' not in data
+        assert page.evaluate("()=>Object.keys(localStorage).every(k=>!k.startsWith('pc-shop-'))")
         browser.close()
     assert not errors, errors
-    print('Service, guides, history and graph checks passed at five viewport widths.')
+    print('Service, guides, history, graphs, standings and failure log passed at five viewport widths.')
 
 
 if __name__ == '__main__':

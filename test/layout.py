@@ -88,6 +88,8 @@ def navigate(page):
     for name, state, reason in [('Luna', 'Paused', 'Filament runout'), ('Neptune', 'Failed', 'Print failed')]:
         card = page.locator('.card').filter(has_text=name)
         assert card.locator('.status').inner_text() == state
+        assert card.locator('.job').inner_text()==('Filament guide' if name=='Luna' else 'Camera mount')
+        assert card.locator('.reason').inner_text()==('Filament runout' if name=='Luna' else 'Nozzle blocked')
         card.click()
         warning = page.locator('#detail .warning')
         assert warning.count() == 1 and warning.locator('b').inner_text() == reason

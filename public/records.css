@@ -99,3 +99,48 @@
 .rc-fleet span{font:650 23px var(--speed);font-variant-numeric:tabular-nums}
 .rc-fleet button[aria-pressed=true]{background:#14372e;border-color:#52d8a0;color:#84edc8}
 @media(max-width:600px){.rc-fleet{grid-template-columns:repeat(2,minmax(0,1fr))}.rc-records .rc-fleet button{padding:9px}}
+
+/* Standings and recorded failures */
+.rc-records .rc-place,.rc-records .rc-failure{
+  display:grid;gap:12px;align-items:center;padding:12px 14px;min-width:0;
+}
+.rc-records .rc-place{
+  grid-template-columns:26px 1.55fr 1fr .75fr .65fr 1fr 1fr;text-align:right;
+}
+.rc-records button.rc-place{
+  width:100%;border:0;border-radius:0;border-top:1px solid #2b333d;
+  background:transparent;font-size:15px;white-space:normal;height:auto;
+}
+.rc-records button.rc-place:last-child{border-radius:0 0 11px 11px}
+.rc-records button.rc-place:hover{background:#1f2b30}
+.rc-records button.rc-place:focus-visible{outline-offset:-3px}
+.rc-records button.rc-place[aria-pressed=true]{background:#183128;box-shadow:inset 3px 0 var(--mint)}
+.rc-place>:nth-child(2){text-align:left}
+.rc-place>:first-child{text-align:center}
+.rc-place .rc-position{color:var(--dim);font:650 17px var(--speed)}
+.rc-place:nth-child(2) .rc-position{color:var(--gold)}
+.rc-place small{font-size:12px;font-weight:450}
+.rc-place .rc-score b{font-size:16px}
+.rc-place>span:nth-child(4) small,.rc-place>span:nth-child(5) small{display:none}
+.rc-failure-head{margin-top:12px;scroll-margin-top:115px}
+.rc-records .rc-failure{grid-template-columns:1fr 1fr 1.25fr 2fr}
+.rc-failure:not(.rc-labels)>:last-child{color:#ffc2c5}
+@container (max-width:750px){
+  .rc-records .rc-board .rc-labels,.rc-records .rc-failure.rc-labels{display:none}
+  .rc-records .rc-place{grid-template-columns:repeat(4,minmax(0,1fr));text-align:left;gap:10px;position:relative}
+  .rc-place .rc-position{position:absolute;top:13px;left:10px;width:26px}
+  .rc-place .rc-identity{grid-column:span 3;padding-left:28px}
+  .rc-place .rc-score{text-align:right}
+  .rc-place>span:nth-child(4) small,.rc-place>span:nth-child(5) small{display:block}
+  .rc-place>span:nth-child(6)::before,.rc-place>span:nth-child(7)::before{
+    display:block;color:#aeb9c6;font-size:12px;font-weight:450;content:'Online';
+  }
+  .rc-place>span:nth-child(7)::before{content:'Lifetime'}
+  .rc-records .rc-failure{grid-template-columns:1fr 1fr;gap:6px 10px}
+  .rc-failure>:nth-child(3),.rc-failure>:last-child{grid-column:1/-1}
+}
+@container (max-width:420px){
+  .rc-records .rc-place{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .rc-place .rc-identity{grid-column:auto}
+  .rc-place>span:nth-child(5),.rc-place>span:nth-child(7){text-align:right}
+}

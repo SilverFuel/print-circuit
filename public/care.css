@@ -1,0 +1,40 @@
+/* A small checkered finish for a manual local care entry. */
+.careAction,.careSaved,.careSummary summary { display:inline-flex;align-items:center;flex-wrap:wrap;gap:9px }
+.careAction { max-width:100%;vertical-align:middle;color:var(--mint) }
+.careAction button,.careSummary button.careUndo {
+  min-height:38px;padding:7px 13px;border-radius:8px;line-height:1.2;
+  background:#16332c;border:1px solid #387361;color:var(--mint);font-size:14px;font-weight:630;
+}
+.careAction .careUndo,.careSummary button.careUndo { color:#c4d0dd;background:#1b2128;border-color:#41505e }
+.careAction button:hover,.careSummary button.careUndo:hover { border-color:var(--mint) }
+.careSaved { font-size:14px;color:var(--mint);font-weight:660;position:relative;isolation:isolate;padding:4px 0 }
+.careFlag {
+  display:inline-block;flex:none;width:24px;height:16px;transform:skewX(-12deg);margin:0 2px;
+  background:repeating-conic-gradient(#f2f6f8 0 25%,#202933 0 50%) 0 0/8px 8px;
+}
+.careSummary { border:1px solid #30463f;background:#13211e;border-radius:12px;padding:0 14px;font-size:14px }
+.careSummary summary { display:flex;min-height:50px;padding:9px 0;cursor:pointer;color:var(--mint) }
+.careSummary summary span:last-child { color:#bfd0d4;margin-left:auto;font-size:13px }
+.careSummary summary::after { content:"⌄";color:#bfd0d4;font-weight:600 }
+.careSummary[open] summary::after { transform:rotate(180deg) }
+.careSummary ol { list-style:none;padding:0;margin:0 }
+.careSummary li { border-top:1px solid #2a413e;padding:10px 0;display:flex;align-items:center;gap:12px;justify-content:space-between }
+.careSummary li div { overflow-wrap:anywhere }
+.careSummary li button { flex-shrink:0 }
+.careSummary small,.careSummary p { display:block;color:#b3c2c8;font-size:13px }
+.careSummary p { padding:0 0 12px }
+@media (prefers-reduced-motion:no-preference) {
+  .careWin .careFlag { animation:careLap .8s ease-out both }
+  .careWin .careSaved::after {
+    content:"";pointer-events:none;position:absolute;inset:-4px 0;z-index:-1;
+    background:linear-gradient(100deg,transparent 25%,#76ffcf55 50%,transparent 75%) 100% 0/300% 100%;
+    animation:careGlint .85s ease-out both;
+  }
+  @keyframes careLap {
+    0% { opacity:0;transform:translateX(-7px) skewX(-20deg) }
+    38% { opacity:1;transform:translateX(3px) skewX(5deg) scale(1.1) }
+    70% { transform:skewX(-18deg) }
+    100% { transform:skewX(-12deg) }
+  }
+  @keyframes careGlint { to { background-position:0 0 } }
+}

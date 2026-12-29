@@ -129,6 +129,7 @@
       view(`<div class="sp-top"><h3>${all.length} roll${all.length===1?'':'s'} · ${weight} kg</h3>
         ${buttons(button('import','Import Spoolman'),button('add','+ Add roll','primary'))}</div>
         <input type="file" accept=".json,application/json" hidden>
+        <section class="sp-store" aria-label="Filament and Bambu store"></section>
         <div class="sp-find"><input type="search" placeholder="Find brand, material or location" aria-label="Find rolls">
           <label><input type="checkbox"> Low stock (${low})</label></div>
         <div class="sp-list">${all.map((r,i)=>{
@@ -147,6 +148,7 @@
         const [mode,i]=a.split('-');
         if (mode==='edit') edit(all[i],false); else usage(all[i]);
       });
+      window.CircuitStore?.mount(page.querySelector('.sp-store'),ctx);
       const list=page.querySelector('.sp-list'),check=page.querySelector('[type=checkbox]'),search=page.querySelector('[type=search]');
       function filter(){
         let count=0;

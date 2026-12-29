@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const icons={
+ trophy:'<path d="M7 4h10v4c0 5-2 7-5 7s-5-2-5-7V4Zm0 2H3v1a5 5 0 0 0 5 5m9-6h4v1a5 5 0 0 1-5 5M12 15v5m-5 0h10"/>',
  shop:'<path d="M4 6h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2ZM8 6V3h8v3M2 11h20M8 10v3m8-3v3"/>',
  moon:'<path d="M20.7 14.5A9 9 0 0 1 9.5 3.3a9 9 0 1 0 11.2 11.2Z"/><path d="M17 3v6m-3-3h6"/>',
  pin:'<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>',
@@ -60,7 +61,9 @@ function shopContext(id){
   if(!workshop||(!sample&&!actual?.owner))return;
   const devices=customOrder.sort(visible()).map(d=>lost&&!sample?{...d,connection:'disconnected',state:'unknown',units:[]}:d);
   if(id)devices.sort((a,b)=>Number(b.id===id)-Number(a.id===id));
-  return workshop.context(devices,sample,esc,message);
+  const ctx=workshop.context(devices,sample,esc,message);
+  ctx.monitoring=sample||(!lost&&!!actual?.enabled);
+  return ctx;
 }
 function observeShop(){
   const ctx=shopContext();
@@ -109,12 +112,24 @@ function timeLabel(at){
   const time=t.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
   return t.toDateString()===new Date().toDateString()?time:t.toLocaleDateString([],{weekday:'short'})+' '+time;
 }
+function runningOrder(all){
+  return all.map(d=>({d,at:finishTime(d)})).filter(x=>Number.isFinite(x.at)).sort((a,b)=>a.at-b.at);
+}
+function showOrder(){
+  const order=runningOrder(visible());
+  modal('Finish order','<div class="dialogBody"><p>Current estimates for prints in progress. Paused jobs and missing estimates stay off this list.</p>'+
+    order.map(({d,at},i)=>'<button class="runningRow" data-open="'+d.id+'"><strong>'+String(i+1).padStart(2,'0')+'</strong><span><b>'+esc(d.name)+'</b><small>'+esc([d.location,d.job].filter(Boolean).join(' · '))+'</small></span><span>'+esc(timeLabel(at))+'<small>'+esc(shortTime(d.minutes))+' left</small></span></button>').join('')+'</div>'+
+    (sample||actual?.owner?'<div class="dialogFoot">'+action('standings','View leaderboard','primary')+'</div>':''));
+}
 function finishBoard(all) {
-  const leader=all.map(d=>({d,at:finishTime(d)})).filter(x=>Number.isFinite(x.at)).sort((a,b)=>a.at-b.at)[0];
+  const order=runningOrder(all), leader=order[0];
+  const more=order.length>1?'<button data-do="runningOrder" class="orderLink" title="Finish order" aria-label="View all '+order.length+' finish estimates">'+
+    order.slice(1,4).map(({d,at},i)=>'<span class="chaser"><i>0'+(i+2)+'</i><strong>'+esc(d.name)+'</strong><time>'+esc(timeLabel(at))+'</time></span>').join('')+
+    '<span class="expandOrder">'+ico('down',15)+'</span></button>':'';
   const flag='<span class="finishFlag" aria-hidden="true"></span><span class="nextLabel">Next finish</span>';
   const d=leader?.d;
   update($('finish'),d?'<button data-open="'+d.id+'" class="nextJob" title="'+esc([d.name,d.location,d.job].filter(Boolean).join(' · '))+'">'+flag+
-    '<b>'+esc(d.name)+'</b><span class="finishAt">'+esc(timeLabel(leader.at))+'</span><span class="finishLeft">'+esc(shortTime(d.minutes))+' left</span></button>':
+    '<b>'+esc(d.name)+'</b><span class="finishAt">'+esc(timeLabel(leader.at))+'</span><span class="finishLeft">'+esc(shortTime(d.minutes))+' left</span></button>'+more:
     '<div class="nextJob noEstimate">'+flag+'<b>No estimate yet</b></div>');
   motion?.leader($('finish'),d?.id);
   const running=all.filter(active).length,issues=activeAlerts();
@@ -136,11 +151,13 @@ function ticker(){
   document.body.classList.toggle('noTop',!prefs.top);
   document.body.classList.toggle('noBottom',!prefs.bottom);
   document.body.classList.toggle('quietMotion',!prefs.animate);
-  const headlines=issues.map(d=>'<span class="bulletin"><b>'+esc(d.name)+'</b>'+(d.location?'<span>'+esc(d.location)+'</span>':'')+
+  document.body.classList.toggle('stillFlags',!prefs.flags);
+  document.body.classList.toggle('noGlow',!prefs.glow);
+  const headlines=issues.map(d=>'<span class="bulletin'+(d.state==='paused'||advisory(d)?' yellow':'')+'"><b>'+esc(d.name)+'</b>'+(d.location?'<span>'+esc(d.location)+'</span>':'')+
     '<em>'+(advisory(d)?'Printer notice · ':d.state==='failed'&&d.faultDetail?'Failed · ':'')+esc(alertReason(d))+'</em></span>').join('');
   for(const [i,rail] of [$('topRail'),$('bottomRail')].entries()){
     rail.hidden=!shown||!(i?prefs.bottom:prefs.top);
-    rail.classList.toggle('advisories',issues.every(advisory));
+    rail.classList.toggle('advisories',issues.every(d=>advisory(d)||d.state==='paused'));
     if(rail.hidden){update(rail,'');continue;}
     const railText=issues.map(d=>[d.name,d.location,alertReason(d)].filter(Boolean).join(' · ')).join('   /   ');
     const line='<span class="crawl">'+headlines+'</span>';
@@ -185,9 +202,14 @@ function matches(d,f){
   const k=key(d);
   return f==='all'||(f==='attention'?needs(d):f==='printing'?['printing','preparing'].includes(k):f==='other'?!['printing','paused','failed','idle','finished','preparing'].includes(k):k===f);
 }
-function sorted(){
-  const q=$('search').value.trim().toLowerCase(), order=$('order').value;
-  const arr=customOrder.sort(visible()).filter(d=>matches(d,filter) && [d.name,d.model,d.location,d.job].join(' ').toLowerCase().includes(q));
+function searched(){
+  const query=$('search').value.trim();
+  const all=customOrder.sort(visible());
+  return query?all.filter(d=>window.CircuitSearch.matches(lost&&!sample?{...d,state:'unknown',connection:'disconnected',job:null,units:[],fault:null,faultDetail:null}:d,query)):all;
+}
+function sorted(results=searched()){
+  const order=$('order').value;
+  const arr=results.filter(d=>matches(d,filter));
   const rank=d=>needs(d)?0:active(d)?1:reporting(d)?2:3;
   const eta=finishTime;
   return arr.sort((a,b)=>order==='status'?rank(a)-rank(b):order==='soon'?eta(a)-eta(b):['name','model'].includes(order)?a[order].localeCompare(b[order],undefined,{numeric:true}):0);
@@ -197,17 +219,18 @@ function filamentStrip(d) {
   const all=slots(d),shown=all.slice(0,9), live=all.find(s=>s.active);
   if(!all.length)return '';
   if(live&&!shown.includes(live))shown[8]=live;
-  return '<span class="filaments" aria-label="'+all.length+' filament slots">'+shown.map(s=>'<i class="'+(s.empty?'empty':!s.color?'unset':'')+(s.active?' using':'')+'" title="Slot '+s.number+' · '+esc(s.empty?'Empty':s.material||'Unknown')+'" style="--fil:'+slotColor(s)+'"></i>').join('')+(all.length>9?'<small>+'+(all.length-9)+'</small>':'')+'</span>';
+  const swatches=shown.map((s,i)=>{
+    const fill=slotColor(s), n=Number(s.number)||i+1;
+    const title='Slot '+n+' · '+(s.empty?'Empty':s.material||'Unknown')+(s.active?' · Active':'')+(s.remaining!=null?' · '+s.remaining+'%':'');
+    const [r,g,b]=fill.slice(1).match(/../g).map(v=>parseInt(v,16));
+    const ink=!s.empty&&s.color&&r*.3+g*.59+b*.11>148?'#101417':'#fff';
+    return '<i class="'+(s.empty?'empty':!s.color?'unset':'')+(s.active?' using':'')+'" title="'+esc(title)+'" aria-label="'+esc(title)+'" style="--fil:'+fill+';--ink-slot:'+ink+'"><span>'+n+'</span></i>';
+  });
+  return '<span class="filaments" aria-label="'+all.length+' filament slots">'+swatches.join('')+(all.length>9?'<small>+'+(all.length-9)+'</small>':'')+'</span>';
 }
 function progress(d){
-  const race=key(d)==='printing'&&d.percent!=null;
-  const racer='<svg class="racer" aria-hidden="true" viewBox="0 0 44 22">'+
-    '<path fill="#93f8cf" stroke="#10161a" stroke-width="1.5" d="M2 6h8l3 5 9-4 7 4 12 3v3H4z"/>'+
-    '<path fill="#37cea3" d="M11 13h18l-3 4H11z"/><path fill="#ffda74" d="M18 9a4 4 0 0 1 8 0z"/>'+
-    '<path stroke="#ebfff7" stroke-width="2" d="M2 5h8m31 8v6"/>'+
-    '<g fill="#111518" stroke="#d7e1e5" stroke-width="1.5"><circle cx="10" cy="16" r="5.2"/><circle cx="34" cy="16" r="4.5"/></g>'+
-    '<path stroke="#9eacb3" stroke-width="3" stroke-linecap="round" d="M10 16h.1M34 16h.1"/></svg>';
-  return '<span class="track '+(d.percent==null?'pending':race?'race':'')+'"><i style="width:'+(d.percent??0)+'%">'+(race?racer:'')+'</i></span>';
+  const mode=d.percent==null?'pending':key(d)==='printing'?'flow':'';
+  return '<span class="track '+mode+'" aria-hidden="true"><i style="width:'+(d.percent??0)+'%"></i></span>';
 }
 function metric(d) {
   const k=key(d),job=active(d)||k==='finished'||k==='failed'||partial(d);
@@ -216,8 +239,13 @@ function metric(d) {
   const layer=job&&d.layer!=null?part('layer','Layer '+d.layer+(d.layers!=null?' / '+d.layers:'')):'';
   let sub=job&&d.minutes!=null&&k!=='finished'&&k!=='failed'?part('clock',esc(shortTime(d.minutes))+' left','lefttime'):k==='finished'?part('done','Print complete','done'):'';
   if (!sub&&!layer && !d.fault) sub='<span class="hint">'+esc(getHint(d))+'</span>';
-  const title=advisory(d)?part('warn','Printer notice · '+esc(alertReason(d)),'advice'):needs(d)?part('warn',esc(alertReason(d)),'issue'):partial(d)?part('wifi','Partial reading','filename'):job&&d.job?part('cube',esc(d.job),'filename'):'';
-  return '<span class="metric">'+main+sub+layer+'</span><span class="job">'+title+'</span>'+(job?progress(d):'<span class="track off"></span>');
+  if(needs(d)){
+    const reason=esc(alertReason(d));
+    sub='<span class="part reason '+(advisory(d)?'advice':'issue')+'" title="'+reason+'">'+ico('warn',15)+'<span>'+reason+'</span></span>';
+  }
+  const name=job?d.job||'Job name pending':'';
+  return '<span class="metric">'+main+sub+layer+'</span><span class="job" title="'+esc(name)+'">'+
+    (name?part('cube',esc(name),'filename'):'')+'</span>'+(job?progress(d):'<span class="track off"></span>');
 }
 function card(d) {
   const k=key(d), tone=info[k]?.[1]||'muted';
@@ -263,17 +291,19 @@ function renderOverview(){
   $('arrange').disabled=all.length<2;
   $('arrangeBar').hidden=!arranging;
   const categories=[['all','All printers',''],['printing','Printing','green'],['attention','Attention','amber'],['finished','Finished','blue'],['idle','Idle','muted'],['other','Incomplete','muted']];
+  const results=searched();
   update($('filters'),categories.map(([id,title,c])=>{
-    const n=all.filter(d=>matches(d,id)).length;
-    if(!n&&filter!==id &&id!=='all')return '';
+    const n=results.filter(d=>matches(d,id)).length;
     return '<button class="filter '+c+'" data-filter="'+id+'" aria-pressed="'+(filter===id)+'">'+(c?'<i></i>':'')+title+' <span>'+n+'</span></button>';
   }).join(''));
   update($('layout'),['grid','list','wall'].map(a=>iconButton(a,a,a==='wall'?'Wall view · Fit to screen':a==='list'?'List view':'Grid view','aria-pressed="'+(layout===a)+'"')).join(''));
-  const fleet=$('fleet'),arr=sorted();
+  const fleet=$('fleet'),arr=sorted(results);
   if(arranging&&fleet.querySelector('.dragging'))return;
   if(!fleet.classList.contains(layout))fleet.className=layout;
   if(!arr.length) {
-    update(fleet,'<div class="blank">'+ico('find',25)+'<h2>'+(all.length?'No matching printers':'No printers to display')+'</h2>'+(all.length?action('reset','Clear filters'):actual?.owner?action('settings','Manage printers'):'')+'</div>');return;
+    const widen=filter!=='all'&&results.length;
+    const help=widen?action('allResults','Show all matches ('+results.length+')'):'<p>Try a name, part of a job, a material or a status like “paused”.</p>'+action('reset','Clear filters');
+    update(fleet,'<div class="blank">'+ico('find',25)+'<h2>'+(all.length?widen?'No matches in this tab':'No matching printers':'No printers to display')+'</h2>'+(all.length?help:actual?.owner?action('settings','Manage printers'):'')+'</div>');return;
   }
   fleet.source=null;
   // Reuse tiles, preserving keyboard focus, loaded artwork and scroll position.
@@ -316,6 +346,18 @@ function heat(d,id,label) {
   if(id==='chamber'&&h?.current==null)return '';
   return '<div class="heat">'+ico(id,22)+'<div><span>'+label+'</span><b>'+degree(h?.current)+(h?.target>0?'<small> / '+degree(h.target)+'</small>':'')+'</b></div></div>';
 }
+function warningPanel(d,ctx){
+  if(!needs(d))return '';
+  const entries=d.issues?.length?d.issues:[{label:d.fault||info[key(d)][0],detail:d.faultDetail||''}];
+  return '<div class="warning '+(advisory(d)?'advice':'')+'">'+ico('warn',22)+'<div class="warningList">'+entries.map(issue=>{
+    const label=issue.label;
+    const message=issue.detail?.startsWith(label+' · ')?issue.detail.slice(label.length+3):issue.detail;
+    const action=ctx?window.CircuitCare?.button(ctx,d,issue)||'':'';
+    return '<div class="warningItem"><b>'+(advisory(d)?'Printer notice · ':'')+esc(label)+'</b>'+
+      (message!==label?'<p>'+esc(message||'Check this printer in Bambu Handy or Bambu Studio.')+'</p>':'')+
+      '<div class="fixLinks">'+(window.CircuitHelp?.repair(d.model,label+' '+issue.detail)||'')+action+'</div></div>';
+  }).join('')+(window.CircuitHelp?.learn()||'')+'</div></div>';
+}
 function renderDetail(d) {
   const ctx=shopContext(d.id);
   const recorded=ctx&&window.CircuitRecords?.hours(d.id,ctx);
@@ -326,7 +368,7 @@ function renderDetail(d) {
   const inUse=slots(d).find(s=>s.active);
   const num=(label,value)=>'<div><span>'+label+'</span><b>'+value+'</b></div>';
   const when=Number.isFinite(finishTime(d))?timeLabel(finishTime(d)):null;
-  const jobPanel=job?'<div class="jobname">'+ico('cube',20)+esc(d.job||'Print job')+'</div><div class="bigPct"><strong>'+(d.percent!=null?Math.round(d.percent)+'<em>%</em>':'—')+'</strong>'+
+  const jobPanel=job?'<div class="jobname">'+ico('cube',20)+esc(d.job||'Job name pending')+'</div><div class="bigPct"><strong>'+(d.percent!=null?Math.round(d.percent)+'<em>%</em>':'—')+'</strong>'+
     ((active(d)||partial(d))&&d.minutes!=null?part('clock',esc(shortTime(d.minutes))+' left'):k==='finished'?part('done','Print complete'):'')+'</div>'+progress(d)+
     '<div class="numbers">'+num('Layer',d.layer!=null?d.layer+(d.layers!=null?' / '+d.layers:''):'—')+num('Est. finish',when||'—')+num('Speed',esc(d.speed||'—'))+'</div>':
     '<div class="nojob">'+ico(valid?'cube':'off',34)+'<h2>'+esc(getHint(d))+'</h2><p>'+esc(k==='idle'?'New jobs appear here automatically.':valid||k==='waiting'?'Job status is unknown. This printer may send only changes while Print Circuit is listening.':k==='unseen'?'Check power and Wi-Fi. You can also enter the printer’s IP address in Settings.':k==='saved'?'Start monitoring to see temperatures and print progress.':'Check the network connection. Print Circuit will keep trying.')+'</p></div>';
@@ -334,7 +376,7 @@ function renderDetail(d) {
    '<div class="detailHead"><div><h1>'+esc(d.name)+'</h1><p>Bambu Lab '+esc(nameOf(d))+' · '+(sample?'Sample data':valid?'Last reading · '+ageText(d.age):esc(getHint(d)))+'</p>'+
    (actual?.owner&&!sample?action('location',ico('pin',15)+esc(d.location||'Add location'),'link locationBtn'):d.location?part('pin',esc(d.location)):'')+
    '</div><div class="statuses">'+status(d)+linkStatus(d)+'</div></div>'+
-   (needs(d)?'<div class="warning '+(advisory(d)?'advice':'')+'">'+ico('warn',22)+'<div><b>'+(advisory(d)?'Printer notice · ':'')+esc(d.fault||info[k][0])+'</b><p>'+esc(d.faultDetail||'Check this printer in Bambu Handy or Bambu Studio.')+'</p></div></div>':'')+
+   warningPanel(d,ctx)+
    (partial(d)?'<div class="partialNote">'+ico('wifi')+'Job status unknown. Only changes received since connecting are shown.</div>':'')+
    '<div class="detailGrid '+(info[k]?.[1]||'muted')+'"><section class="panel scene"><div class="photo">'+printImage(d)+'</div><div class="heats">'+heat(d,'nozzle','Nozzle'+(d.tool?' · '+esc(d.tool):''))+heat(d,'bed','Bed')+heat(d,'chamber','Chamber')+'</div></section>'+
    '<section class="panel jobPanel">'+edge(d)+'<h3>Print status</h3>'+jobPanel+
@@ -363,6 +405,10 @@ function render(){
   const owner=actual?.owner;
   const online=sample?'Sample data':lost?'Reconnecting':!data.enabled?'Monitoring off':live+' / '+all.length+' connected';
   finishBoard(all);
+  const ranks=$('leaders'),ctx=shopContext();
+  ranks.hidden=!ctx||!!pick||arranging;
+  if(!ranks.hidden)update(ranks,'<button data-do="standings" class="rankBar"><span class="rankTitle">'+ico('trophy',17)+'Leaderboard</span>'+
+    (window.CircuitRecords?.leaders(ctx)||'')+'<span class="rankLog">Failure log '+ico('right',15)+'</span></button>');
   ticker();
   update($('signal'),'<span class="signal '+(sample||lost?'amber':live?'green':'muted')+'"><i></i>'+online+'</span>');
   const canExpand=document.fullscreenEnabled;
@@ -379,6 +425,7 @@ function render(){
   $('overview').hidden=!!pick;
   $('detail').hidden=!pick;
   document.body.classList.toggle('wallmode',layout==='wall'&&!pick);
+  update($('projectSupport'),!arranging&&(pick||layout!=='wall')&&ctx?window.CircuitStore?.footer(ctx)||'':'');
   oled?.observe(all,layout==='wall'&&!pick&&!arranging,!!data.enabled&&(!lost||sample));
   if(pick)renderDetail(pick);else {
     $('detail').removeAttribute('data-printer');
@@ -423,6 +470,7 @@ function settings(){
     '<input type="text" maxlength="48" placeholder="Location" aria-label="Location for '+esc(d.original)+'" value="'+esc(d.location)+'">'+
     '<input maxlength="15" inputmode="decimal" aria-label="IP address for '+esc(d.original)+'" value="'+esc(d.manual)+'" placeholder="Auto"></div>').join('');
   modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer to hide it and stop monitoring it. Enter an IP only if automatic discovery misses it.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
+  window.CircuitStore?.append($('modal').querySelector('.dialogBody'),shopContext());
 }
 function editLocation(){
   const d=actual.devices.find(t=>t.id===selection);
@@ -468,21 +516,26 @@ function desktopSettings(){
   modal('Alert settings','<div class="dialogBody noticeSettings">'+check('enabled','Allow alerts on this screen')+
     '<p>Changes save here automatically. Printer status always stays visible.</p>'+
     '<fieldset><legend>Notify me about</legend>'+Object.entries(notices.categories).map(([id,title])=>check(id,title)).join('')+
+    '<details><summary>Choose printers</summary><p>Turn off alerts for individual printers here.</p>'+
+      customOrder.sort(visible()).map(d=>'<label class="noticeSetting"><span>'+esc(d.name)+(d.location?' · '+esc(d.location):'')+'</span><input type="checkbox" data-allow="'+d.id+'" '+(rules().muted.has(d.id)?'':'checked')+'></label>').join('')+'</details>'+
     '<h3>On the board</h3><div class="noticePair">'+check('top','Top strip')+check('bottom','Bottom strip')+'</div>'+check('animate','Pulse and trace problem cards')+
-    '<h3>Desktop notifications</h3><p>'+desktop+'</p></fieldset></div><div class="dialogFoot">'+
+    '<details><summary>Desktop notifications</summary><p>'+desktop+'</p>'+
+      (sample||actual?.owner?'<p>Choose which of your alerts can also reach the desktop.</p>'+check('desktop_failed','Failures')+check('desktop_paused','Pauses')+check('desktop_fault','Blocking errors'):'')+
+    '</details></fieldset><h3>Display effects</h3>'+check('flags','Animate flags and progress')+check('glow','Soft background glow')+'</div><div class="dialogFoot">'+
     (rules().count()?action('restoreAlerts','Show dismissed alerts','link'):'')+action('close','Done','primary')+'</div>');
   const group=$('modal').querySelector('fieldset');
   group.disabled=!prefs.enabled;
   $('modal').querySelector('.noticeSettings').onchange=ev=>{
     const name=ev.target.dataset.notice;
-    if(!name)return;
-    rules().set(name,ev.target.checked);
+    if(ev.target.dataset.allow)rules().allowPrinter(ev.target.dataset.allow,ev.target.checked);
+    else if(name)rules().set(name,ev.target.checked);
+    else return;
     group.disabled=!prefs.enabled;
     syncNotices();
   };
 }
 function syncNotices(){
-  if(!sample&&actual?.owner)alerts.observe(actual.devices,rules().allowed);
+  if(!sample&&actual?.owner)alerts.observe(actual.devices,rules().desktop);
   render();
 }
 function dismissIssues(id){
@@ -493,7 +546,7 @@ function dismissIssues(id){
 function displaySettings(){
   const delays=[5,10,15,30,60,0].map(n=>'<option value="'+n+'" '+(oled.delay()===n?'selected':'')+'>'+(n?n+' minutes':'Off')+'</option>').join('');
   modal('TV and OLED settings','<div class="dialogBody"><label class="check"><input id="guard" type="checkbox" '+(oled.enabled()?'checked':'')+'>OLED protection in wall view</label><p>Shift the board a pixel each minute and dim it after five quiet minutes. Keep your TV’s own screen protection on.</p>'+
-    '<label class="network">Screensaver after<select id="delay">'+delays+'</select></label><p>A small moving status readout replaces the board. Move the pointer, tap, or press a key to return. New problems wake the board.</p></div><div class="dialogFoot">'+action('saverTest','Preview screensaver','link')+action('setDisplay',layout==='wall'?'Save':'Use wall view','primary')+'</div>');
+    '<label class="network">Screensaver after<select id="delay">'+delays+'</select></label><p>A small moving readout replaces the board. New problems or activity wake it.</p><p>Preview lasts 12 seconds. Click, tap or press a key to end it early.</p></div><div class="dialogFoot">'+action('saverTest','Preview screensaver','link')+action('setDisplay',layout==='wall'?'Save':'Use wall view','primary')+'</div>');
   const sync=()=>{$('delay').disabled=!$('guard').checked};
   $('guard').onchange=sync;sync();
 }
@@ -505,12 +558,6 @@ function moveSaver(){
   n.style.transform='translate(-'+(5+(step*37)%91)+'%,-'+(5+(step*53)%91)+'%)';
 }
 moveSaver();setInterval(moveSaver,20000);
-function wakePreview(){document.body.classList.remove('previewSaver');}
-for(const ev of ['pointermove','pointerdown','keydown','wheel'])window.addEventListener(ev,event=>{
-  if(!document.body.matches('.previewSaver,.oledSaver'))return;
-  if(ev==='keydown'){event.preventDefault();event.stopPropagation();}
-  wakePreview();
-},{capture:true,passive:ev!=='keydown'});
 function sharing(){
   const sh=actual.sharing;
   const addr=actual.addresses||[];
@@ -536,10 +583,12 @@ function clearSharedView(){
   $('toast').hidden=true;
   $('toast').textContent='';
   $('search').value='';
+  oled?.endPreview?.();
   oled?.observe([],false,false);
   $('topRail').hidden=$('bottomRail').hidden=true;
   document.body.classList.remove('hasRails','previewSaver','wallmode');
-  for(const id of ['signal','tools','detail','notice','fleet','finish','floating','topRail','bottomRail'])update($(id),'');
+  $('leaders').hidden=true;
+  for(const id of ['signal','tools','detail','notice','fleet','finish','leaders','projectSupport','floating','topRail','bottomRail'])update($(id),'');
   $('overview').hidden=$('detail').hidden=true;
 }
 function pairing(){
@@ -587,7 +636,7 @@ async function poll(){
     actual=result;lost=false;
     if(result.owner){
       notices?.live.observe(result.devices);
-      alerts.observe(result.devices,notices?.live.allowed);
+      alerts.observe(result.devices,notices?.live.desktop);
     }
     if(result.owner&&!sample)observeShop();
     render();
@@ -612,7 +661,8 @@ async function poll(){
 
 async function doAction(a) {
   switch(a) {
-    case 'workshop':case 'rolls':case 'service':{
+    case 'runningOrder':showOrder();break;
+    case 'workshop':case 'rolls':case 'service':case 'standings':{
       const ctx=shopContext(selection);
       if(ctx){
         if(ctx.sample)workshop.observe(ctx);
@@ -624,7 +674,7 @@ async function doAction(a) {
     case 'setDisplay':
       oled.setDelay(Number($('delay').value));oled.setEnabled($('guard').checked);$('modal').close();
       await doAction('wall');break;
-    case 'saverTest':$('modal').close();moveSaver();document.body.classList.add('previewSaver');clearTimeout(wakePreview.timer);wakePreview.timer=setTimeout(wakePreview,12000);break;
+    case 'saverTest':$('modal').close();moveSaver();oled.preview();break;
     case 'ticker':pausedTicker=!pausedTicker;save('ticker',pausedTicker?'paused':'running');ticker();break;
     case 'issues':showIssues();break;
     case 'dismissAll':dismissIssues();break;
@@ -644,12 +694,16 @@ async function doAction(a) {
     case 'back':back();break;
     case 'next':previousNext(1);break;
     case 'prev':previousNext(-1);break;
+    case 'allResults':filter='all';render();break;
     case 'reset':reset();break;
     case 'full':if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();break;
     case 'settings':settings();break;
     case 'close':$('modal').close();render();break;
     case 'preview':case 'real':$('modal').close();sample=a==='preview';reset();select(null);break;
-    case 'about':modal('Sample preview','<div class="dialogBody"><p>These example printers, jobs and readings are fictional. For your own printers, open <b>Start Print Circuit.cmd</b> in the extracted folder on your PC.</p></div>');break;
+    case 'about':
+      modal('Sample preview','<div class="dialogBody"><p>These example printers, jobs and readings are fictional. For your own printers, open <b>Start Print Circuit.cmd</b> in the extracted folder on your PC.</p></div>');
+      window.CircuitStore?.append($('modal').querySelector('.dialogBody'),shopContext());
+      break;
     case 'share':sharing();break;
     case 'shareStart':actual.sharing=await api('share',{address:$('address').value});sharing();break;
     case 'unshare':await api('unshare',{});$('modal').close();await poll();break;
@@ -669,6 +723,11 @@ function error(e){
 }
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return;
+  if(b.hasAttribute('data-care')){
+    const ctx=shopContext(selection);
+    if(ctx)window.CircuitCare?.handle(b,ctx,ctx.devices.find(d=>d.id===selection));
+    return;
+  }
   if(b.dataset.dismiss){dismissIssues(b.dataset.dismiss);return;}
   if(b.id==='home'){if(selection)back();else reset();return;}
   if(b.dataset.open){$('modal').close();select(b.dataset.open);return;}
@@ -708,6 +767,7 @@ $('order').insertAdjacentHTML('afterend',ico('down',14));
 $('order').value=get('order')||'default';
 $('order').addEventListener('change',()=>{save('order',$('order').value);render();});
 document.addEventListener('fullscreenchange',render);
+$('modal').addEventListener('storechange',render);
 addEventListener('resize',fitWall);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)poll();
