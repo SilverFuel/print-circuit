@@ -189,8 +189,14 @@
 
   // Earliest due date first, earliest free printer for each unpinned copy.
   // Keep each printer's gaps open for jobs with an earlier start date.
-  function schedule(devices,orders,now,sample=false) {
+  function schedule(devices,orders,now,sample=false,bookings=[]) {
     const lanes=devices.map(d=>({d,ready:availability(d,now,sample),jobs:[]}));
+    for (const run of bookings) {
+      const lane=lanes.find(l=>l.d.id===run.printer);
+      if (!lane) continue;
+      lane.jobs.push({...run,name:run.title,production:true});
+      lane.jobs.sort((a,b)=>a.start-b.start);
+    }
     const rows=orders.map((o,index)=>({o,index,items:[]}));
     const compare=(a,b)=>(a.o.due||'9999').localeCompare(b.o.due||'9999');
     for (const row of [...rows].sort(compare)) {
@@ -267,7 +273,7 @@
       const old=orders[index];
       const pinned=new Set(old?.items.filter(open).map(i=>i.printer));
       const locked=old?.items.some(i=>i.state==='running'||i.state==='pickup');
-      const rolls=inventory(), others=orders.filter((_,i)=>i!==index);
+      const rolls=inventory(), others=orders.filter((_,i)=>i!==index).concat(ctx.stockHolds||[]);
       const stockOptions=rolls.map(r=>'<option value="'+esc(r.id)+'" '+(r.id===old?.rollId?'selected':'')+'>'+
         esc(rollLabel(r))+' · '+grams(available(others,r))+' available</option>').join('');
       const dateInput=(label,name,value,required='')=>'<label>'+label+'<input type="date" name="'+name+'" value="'+esc(value)+'" '+required+'></label>';
@@ -364,7 +370,7 @@
         selectPlate();
         submit.disabled=false;
       };
-      form.onsubmit=e=>{
+      form.onsubmit=async e=>{
         e.preventDefault();
         const name=field.title.value.trim();
         if (!name) { note.textContent='Enter an order name.'; return; }
@@ -386,7 +392,7 @@
           rollId,digest,plate:plateNumber,multi,nozzle:field.nozzle.value.trim(),profile:field.profile.value.trim()};
         const next=orders.slice(), pos=old?index:next.length;
         next[pos]=order;
-        if (save(next,pos,{}, {},rolls)) {
+        if (await save(next,pos,{}, {},rolls)) {
           closeEntry();
           switchDate(order.from,rolling && order.from===day(Date.now()));
           find('.cp-board').scrollIntoView({block:'nearest'});
@@ -431,6 +437,10 @@
         for (const j of jobs) {
           if (j.start>=start && j.start<end) {
             qty++; total+=j.grams||0; unknown ||= j.grams==null;
+          }
+          if (j.production) {
+            bars+=bar(j.start,j.end,j.name+' · Production','cp-reserved');
+            continue;
           }
           bars+=bar(j.start,j.end,j.name+' #'+(j.copy+1),j.late?'cp-late':'',j.index);
         }
@@ -499,19 +509,19 @@
       find('.cp-orders').innerHTML=list||'<p>Use New order to plan your first batch. Due dates take priority.</p>';
     }
     function render() {
-      current=schedule(devices,orders,Date.now(),ctx.sample);
+      current=schedule(devices,orders,Date.now(),ctx.sample,ctx.reservations);
       board(); rows();
     }
-    function save(next,index,extra={},expected={},rolls=inventory()) {
+    async function save(next,index,extra={},expected={},rolls=inventory()) {
       const order=next[index];
       if (order && !validOrder(order)) { error('Check the order and its estimates.'); return false; }
       if (order?.rollId && demand(order)) {
-        const issue=stockError(next,extra.rolls||rolls,order.rollId);
+        const issue=stockError(next.concat(ctx.stockHolds||[]),extra.rolls||rolls,order.rollId);
         if (issue) { error(issue); return false; }
         expected.rolls=rolls;
       }
-      const saved=ctx.commit({planner:next,...extra},{planner:orders,...expected});
-      if (!saved) {error('Could not save this change. Reopen Plan to refresh your records and check browser storage.');return false;}
+      const saved=await ctx.commit({planner:next,...extra},{planner:orders,...expected});
+      if (!saved) {error(ctx.shared?'Refresh Plan and check current stock and printer assignments.':'Could not save this change. Reopen Plan to refresh your records and check browser storage.');return false;}
       error('');
       focus=index;
       orders=next;
@@ -531,7 +541,7 @@
       next[index]={...next[index],items};
       return save(next,index,extra,expected,rolls);
     }
-    function record(index,copy,action,row) {
+    async function record(index,copy,action,row) {
       const {item,printer}=current.rows[index].items[copy],o=orders[index];
       const passports=read('passports',[]);
       if (!Array.isArray(passports)) return error('Check your job history before updating this copy.');
@@ -559,9 +569,9 @@
       if (roll && actual>0) {
         if (actual>roll.grams) return error('Actual use exceeds the roll weight. Check Filament or the measured grams.');
         extra.rolls=rolls.map(r=>r===roll?window.CircuitSupplies.adjust(r,'use',actual):r);
-        if (round(available(orders,roll)+o.grams)<actual)
+        if (round(available(orders.concat(ctx.stockHolds||[]),roll)+o.grams)<actual)
           return error('This use would leave other copies short. Adjust their reservations first.');
-        if (action==='retry' && available(orders,roll)<actual)
+        if (action==='retry' && available(orders.concat(ctx.stockHolds||[]),roll)<actual)
           return error('Not enough stock for a reprint. Choose Failed, then edit the roll before requeueing.');
       }
       const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
@@ -573,7 +583,7 @@
       extra.passports=[record,...passports];
       if (!window.CircuitPassports.valid('passports',extra.passports))
         return error('Check your job history before recording a new outcome.');
-      if (updateCopy(index,copy,next,extra,expected,rolls))
+      if (await updateCopy(index,copy,next,extra,expected,rolls))
         ctx.message('Saved in History · '+(actual===null?'Usage unknown':grams(actual)+' used'));
     }
     root.oninput=e=>{
@@ -590,7 +600,7 @@
       const index=Number(row.closest('details').dataset.idx),copy=Number(row.dataset.copy);
       updateCopy(index,copy,{...orders[index].items[copy],printer:e.target.value});
     };
-    root.onclick=e=>{
+    root.onclick=async e=>{
       const b=e.target.closest('[data-plan]');
       if (!b) return;
       const action=b.dataset.plan, index=Number(b.closest('[data-idx]')?.dataset.idx);
@@ -611,7 +621,7 @@
       if (action==='remove') {
         b.replaceWith(Object.assign(document.createElement('span'),{innerHTML:button('confirm','Confirm removal','cp-warn')+button('keep','Keep')}));
       } else if (action==='confirm') {
-        if (save(orders.filter((_,i)=>i!==index),-1)) closeEntry();
+        if (await save(orders.filter((_,i)=>i!==index),-1)) closeEntry();
       } else if (action==='keep') {
         focus=index; rows();
       } else {

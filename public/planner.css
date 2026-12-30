@@ -115,3 +115,4 @@
   .cplan .cp-wide { grid-column:auto }
   .cplan .cp-days input { font-size:14px }
 }
+.cplan .cp-block.cp-reserved{background:#306252;color:#e2fff1;border:1px solid #6ed8ad;cursor:default}

@@ -40,7 +40,7 @@ def installed(name):
     raise FileNotFoundError(f'{name} was not found. Use --executable LABEL=PATH for a custom install.')
 
 
-def launch(api, name, executable):
+def launch(api, name, executable, *, chromium_args=()):
     if name in ('firefox', 'webkit') and executable is None:
         return getattr(api, name).launch(headless=True)
     options = {}
@@ -53,7 +53,7 @@ def launch(api, name, executable):
     return api.chromium.launch(
         headless=True, **options,
         args=['--disable-background-networking', '--disable-extensions', '--disable-sync',
-              '--disable-component-update', '--no-first-run', '--no-default-browser-check'],
+              '--disable-component-update', '--no-first-run', '--no-default-browser-check', *chromium_args],
     )
 
 
@@ -178,6 +178,9 @@ def workshop(page):
     page.locator('[data-do=workshop]').click()
     dialog = page.locator('#modal')
     expect(dialog.locator('.scope')).to_have_text('Sample data')
+    dialog.locator('[data-page=models]').click()
+    expect(dialog.locator('.ml-formats tbody tr')).to_have_count(6)
+    expect(dialog.locator('.ml-check')).to_be_hidden()
     for tab, content in [('rolls', '.sp-box'), ('costs', '.sp-box'), ('history', '.rc-row'),
                          ('standings', '.rc-board'), ('service', '.rc-fleet'), ('plan', '.cp-board')]:
         button = dialog.locator(f'[data-page={tab}]')

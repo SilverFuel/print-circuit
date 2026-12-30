@@ -19,10 +19,25 @@ with sync_playwright() as api:
     run = page.locator('[data-run-check]')
     status = page.locator('.pc-check-status')
     panel = page.locator('.pc-check')
+    network = page.locator('.pc-net')
+    printers = network.locator('details')
+    expect(printers).to_have_count(11)
+    luna = printers.filter(has_text='Luna')
+    expect(luna).to_contain_text('Run check')
+    expect(luna).to_contain_text('-54 dBm')
+    expect(printers.filter(has_text='Orion')).to_contain_text('Wired')
+    expect(printers.filter(has_text='Echo')).to_contain_text('No reading')
     run.tap()
     expect(status).to_have_attribute('data-result', 'complete')
     expect(status).to_contain_text('Example')
+    expect(status).to_contain_text('10 of 11 connected')
     expect(status).to_contain_text('1 fixed')
+    expect(luna).to_contain_text('60% · 3/5 lost')
+    expect(network.locator('.pc-net-progress')).to_contain_text('10 tested · 1 with loss')
+    luna.locator('summary').tap()
+    expect(luna.locator('.pc-net-metric').last.locator('b')).to_have_text('1')
+    expect(luna).to_contain_text('Attempt failed')
+    expect(luna).to_contain_text('-55 dBm 25s before disconnect')
     page.locator('.pc-check-results summary').tap()
     expect(panel).to_contain_text('No physical scale or reader tested')
     assert not page.evaluate('window.unexpectedRequest')
@@ -74,13 +89,21 @@ with sync_playwright() as api:
     page.route('**/*', serve)
     page.goto(origin)
     page.locator('.setup [data-do=diagnostics]').click()
+    expect(network).not_to_be_visible()
     assert not calls
-    page.evaluate("()=>{delete window.CircuitLabels}")
+    page.evaluate("""()=>{
+        delete window.CircuitLabels
+        delete window.CircuitPrintReview
+        delete window.CircuitProduction
+        delete window.CircuitProductionInsights
+    }""")
     run.click()
     expect(status).to_have_attribute('data-result', 'complete')
     expect(status).to_contain_text('Monitoring is off')
     expect(panel).to_contain_text('Reloaded the missing Workshop tools')
     assert page.evaluate("typeof CircuitLabels.code") == 'function'
+    for name in ['CircuitPrintReview', 'CircuitProduction', 'CircuitProductionInsights']:
+        assert page.evaluate('key=>typeof window[key].mount', name) == 'function'
     page.locator('#modal [data-do=close]').click()
     page.locator('[data-do=settings]').first.click()
     page.locator('#modal [data-do=diagnostics]').click()
@@ -102,6 +125,7 @@ with sync_playwright() as api:
     state['devices'][0].update(hidden=True, connection='live')
     page.evaluate('poll()')
     expect(status).to_have_attribute('data-result', 'attention')
+    expect(printers).to_have_count(0)
     state['devices'][0].update(hidden=False, connection='connecting')
     page.evaluate('poll()')
     run.click()
@@ -112,6 +136,31 @@ with sync_playwright() as api:
     expect(status).to_contain_text('1 fixed')
     expect(panel).to_contain_text('Waiting for fresh readings')
     expect(panel).not_to_contain_text('Trying to reconnect.')
+    now = page.evaluate('Date.now()')
+    printer = state['devices'][0]
+    printer.update(name='Test <img onerror=alert(1)>', connection='live',
+                   connectionHistory={'wifiDbm': -52, 'wifiAt': now - 95000, 'last': now - 5000,
+                                      'events': [{'result': 'Connection lost', 'at': now - 60000, 'drop': None}]},
+                   packetLoss={'at': now, 'status': 'pending'})
+    page.evaluate('poll()')
+    expect(network.locator('img')).to_have_count(0)
+    expect(printers).to_have_count(1)
+    expect(printers).to_contain_text('Last ·')
+    expect(printers).to_contain_text('Older events unclassified')
+    expect(printers.locator('.pc-net-metric').last.locator('b')).to_have_text('—')
+    expect(printers).to_contain_text('Checking…')
+    printers.locator('summary').click()
+    printer.update(packetLoss={'status': 'complete', 'at': now, 'sent': 5, 'received': 0})
+    page.evaluate('poll()')
+    expect(printers.locator('ol')).to_be_visible()
+    expect(printers).to_contain_text('100% · 5/5 lost')
+    expect(printers).to_contain_text('Some networks block pings')
+    printer.update(packetLoss={'status': 'unavailable', 'at': now}, connectionHistory={})
+    page.evaluate('poll()')
+    expect(printers).to_contain_text('Unavailable')
+    expect(printers).not_to_contain_text('0%')
+    expect(printers).not_to_contain_text('dBm')
+    expect(printers.locator('.pc-net-metric').last.locator('b')).to_have_text('—')
     result.clear()
     result.update(ok=True, checks=[], advice='Private error text')
     run.click()

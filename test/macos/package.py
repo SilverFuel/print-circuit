@@ -42,7 +42,10 @@ with tempfile.TemporaryDirectory(prefix="Print Circuit – Mac ") as temp:
     node = contents / 'MacOS/node'
     launcher = contents / 'MacOS' / info['CFBundleExecutable']
     for executable in (node, launcher):
-        run('lipo', executable, '-verify_arch', 'arm64', 'x86_64')
+        # Some Apple lipo versions parse a second -verify_arch argument as
+        # another input. Check the full list of slices on both runners.
+        slices = subprocess.check_output(['lipo', '-archs', executable], text=True).split()
+        assert {'arm64', 'x86_64'} <= set(slices), (executable.name, slices)
         assert os.access(executable, os.X_OK)
     resources = contents / 'Resources'
     assert (resources / info['CFBundleIconFile']).stat().st_size > 1000

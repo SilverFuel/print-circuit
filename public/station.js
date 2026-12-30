@@ -155,13 +155,13 @@
       refresh();
       update();
     }
-    function store(original,next,rolls,orders){
+    async function store(original,next,rolls,orders){
       const updated=tools.updateInventory(rolls,orders,original,next);
-      if(!tools.valid(next)||!ctx.commit({rolls:updated},{rolls,planner:orders}))
-        throw Error('Could not save. Check browser storage and reopen the station.');
+      if(!tools.valid(next)||!await ctx.commit({rolls:updated},{rolls,planner:orders}))
+        throw Error(ctx.shared?'Refresh the station and check the latest reservations.':'Could not save. Check browser storage and reopen the station.');
       options();
     }
-    root.onclick=event=>{
+    root.onclick=async event=>{
       const b=event.target.closest('button');
       if(!b)return;
       if(b.dataset.tap)return select(b.dataset.tap);
@@ -175,19 +175,19 @@
         if(a==='save'&&!undo){
           weigh(r,gross.valueAsNumber,tare.valueAsNumber,tools.reserved(orders,r.id));
           const next=tools.adjust({...r,tare:round(tare.valueAsNumber),weighedAt:Date.now()},'weigh',round(gross.valueAsNumber));
-          store(r,next,rolls,orders);
+          await store(r,next,rolls,orders);
           undo=r;
           select(next.id,true);
           notice('✓ '+(sample?'Sample inventory':'Inventory')+' updated · '+grams(next.grams)+' remaining',true);
         }else if(a==='undo'&&undo){
-          store(r,undo,rolls,orders);
+          await store(r,undo,rolls,orders);
           undo=null;
           select(r.id,true);
           notice('Previous weight restored.',true);
         }else if(a==='unpair'){
           const next={...r};
           delete next.sticker;
-          store(r,next,rolls,orders);
+          await store(r,next,rolls,orders);
           select(r.id);
           notice('Sticker unpaired. Your AMS assignment is unchanged.',true);
         }
@@ -221,7 +221,7 @@
         if(ticket!==revision||!root.isConnected)return;
         const rolls=stock();
         if(rolls.some(x=>x.sticker===key||x.tag===key))throw Error('That tag is already paired. Scan it in Find roll.');
-        store(r,{...r,sticker:key},rolls,plan());
+        await store(r,{...r,sticker:key},rolls,plan());
         select(r.id);
         notice('Sticker paired in this inventory. Scan it to find this roll.',true);
       }catch(error){if(ticket===revision)notice(error.message);}

@@ -5,6 +5,16 @@ BambuNetworkEngine.conf*
 .env
 .env.*
 *.local.json
+models.local/
+*.sqlite
+*.sqlite-*
+# Keep design originals private on case-sensitive workstations too.
+*.[sS][tT][lL]
+*.3[mM][fF]
+*.[sS][tT][eE][pP]
+*.[sS][tT][pP]
+*.[oO][bB][jJ]
+*.[gG][cC][oO][dD][eE]
 *.pem
 *.key
 *.pfx

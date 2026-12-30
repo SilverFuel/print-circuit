@@ -34,6 +34,7 @@ const icons={
  gear:'<path d="M10 2h4l.7 2.5 2.2 1.3 2.6-.6 2 3.5-1.9 2v2.6l1.9 2-2 3.5-2.6-.6-2.2 1.3L14 22h-4l-.7-2.5-2.2-1.3-2.6.6-2-3.5 1.9-2v-2.6l-1.9-2 2-3.5 2.6.6 2.2-1.3Z"/><circle cx="12" cy="12" r="3.5"/>',
  screen:'<rect x="2" y="4" width="15" height="12" rx="2"/><path d="M6 20h7m-4-4v4"/><rect x="15" y="9" width="7" height="12" rx="1.5" fill="var(--bg)"/>',
  spool:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="m16 20 5 1"/>',
+ cost:'<rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 7h8M8 12h.1m3.9 0h.1m3.9 0h.1M8 16h.1m3.9 0h.1m3.9 0h.1"/>',
  air:'<path d="M3 8h10a3 3 0 1 0-3-3M2 12h17a2 2 0 1 0-2-2M4 16h8a3 3 0 1 1-3 3"/>'
 };
 function ico(name,s=18){return '<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';}
@@ -72,7 +73,16 @@ function shopContext(id){
   const devices=customOrder.sort(visible()).map(d=>lost&&!sample?{...d,connection:'disconnected',state:'unknown',units:[]}:d);
   if(id)devices.sort((a,b)=>Number(b.id===id)-Number(a.id===id));
   const ctx=workshop.context(devices,sample,esc,message);
+  ctx.icon=ico;
   ctx.monitoring=sample||(!lost&&!!actual?.enabled);
+  if(!sample&&actual?.owner){
+    const instance=actual.instance;
+    const active=()=>!sample&&!lost&&actual?.owner&&instance&&actual.instance===instance&&!pairKey;
+    // Keep model IDs, names and searches out of URLs and browser history.
+    // Never pass a paired-screen key, a filesystem path or a printer profile.
+    ctx.library=window.CircuitModelSync.client({instance,active});
+    workshop.attach(ctx,instance,actual.production,active);
+  }
   if(!sample&&actual?.owner)ctx.check=async()=>{
     if(sample||!actual?.owner)throw Error('Open the owner dashboard.');
     const report=await api('diagnostics',{});
@@ -346,7 +356,7 @@ function renderOverview(){
   if(!sample&&actual?.owner&&!actual.devices.length){
     update(fleet,'<div class="blank setup"><img src="mark.svg" alt="" width="44" height="44"><h2>Connect your first printer</h2>'+
       '<p>Open the <b>Device</b> tab in Bambu Studio on this computer. Once you see your printers there, come back and select <b>Check again</b>.</p>'+
-      '<div>'+action('recheck','Check again','primary')+action('diagnostics','Diagnostics')+action('preview','Try the sample room')+'</div>'+
+      '<div>'+action('recheck','Check again','primary')+action('diagnostics','Diagnostics')+action('remote','Private access')+action('preview','Try the sample room')+'</div>'+
       '<a href="https://bambulab.com/en/download/studio" target="_blank" rel="noopener noreferrer">Get Bambu Studio ↗</a></div>');
     return;
   }
@@ -610,7 +620,7 @@ async function copyConnectionReport(){
   const report=connectionReport();
   if(!report)return;
   const result=$('checkResult'),fallback=$('checkFallback');
-  const text=['Print Circuit 0.2.9 · '+report.title,addressSummary(report),report.advice,...report.lines,
+  const text=['Print Circuit 0.2.10 · '+report.title,addressSummary(report),report.advice,...report.lines,
     ...report.rows.map(r=>r.label+' — '+r.state+' · '+r.detail)].join('\n');
   fallback.hidden=true;
   try{
@@ -629,6 +639,7 @@ function settings(expand=false){
     '<input maxlength="15" inputmode="decimal" aria-label="IP address for '+esc(d.original)+'" value="'+esc(d.manual)+'" aria-describedby="ipHint" placeholder="'+esc(d.foundIP||'Auto')+'"></div>').join('');
   modal('Settings','<div class="dialogBody"><div class="setting"><div><h3>Local monitoring</h3><p>Read status from Bambu Studio’s saved printers. Use Handy or Studio for controls.</p></div>'+action(actual.enabled?'stop':'start',actual.enabled?'Stop':'Start')+'</div><h3>Printers</h3><p>Uncheck a printer and choose <b>Save changes</b> to hide it and stop monitoring it on this computer.</p><p id="ipHint">Leave Local IP blank. Print Circuit automatically finds your printers and remembers verified addresses, even with Studio open. Enter an IP only to use a fixed address.</p><form id="edits"><div class="deviceEdit captions"><span>Show</span><span>Display name</span><span>Location</span><span>Local IP</span></div>'+list+'</form></div><div class="dialogFoot">'+action('preview','Sample preview','link')+action('save','Save changes','primary')+'</div>');
   $('modal').querySelector('.setting').insertAdjacentHTML('afterend',
+    '<div class="setting"><div><h3>Private phone access</h3><p>Use Tailscale to open Models, Slices and a read-only fleet view.</p></div>'+action('remote','Private access')+'</div>'+
     '<div class="setting"><div><h3>Diagnostics</h3><p>Check this browser, the local app and your printer connections.</p></div>'+action('diagnostics','Diagnostics')+'</div>');
   $('edits').oninput=()=>$('edits').dataset.dirty='yes';
   if(connectionReport()){
@@ -835,6 +846,18 @@ async function poll(){
 async function doAction(a) {
   switch(a) {
     case 'runningOrder':showOrder();break;
+    case 'remote':{
+      if(sample || !actual?.owner || pairKey || lost)return;
+      if($('modal').open && $('edits')?.dataset.dirty){
+        $('dialogError').textContent='Save your printer changes or close Settings before opening Private access.';
+        break;
+      }
+      const instance=actual.instance;
+      const active=()=>!sample && !lost && !pairKey && actual?.owner && actual.instance===instance;
+      modal('Private access','<div id="privateAccess" class="dialogBody"></div>');
+      window.CircuitRemote.open($('privateAccess'),{instance,active,esc,ico});
+      break;
+    }
     case 'diagnostics':case 'workshop':case 'rolls':case 'service':case 'standings':{
       if(a==='diagnostics'&&$('modal').open&&$('edits')?.dataset.dirty){
         $('dialogError').textContent='Save your printer changes or close Settings before opening Diagnostics.';

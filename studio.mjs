@@ -56,6 +56,7 @@ export function studioPaths({platform=process.platform,env=process.env,applicati
     addressFile:data && join(data,'addresses.local.json'),
     historyFile:data && join(data,'connections.local.json'),
     visibilityFile:data && join(data,'visibility.local.json'),
+    modelDirectory:data && join(data,'models.local'),
     config:profile && join(profile,'BambuStudio','BambuStudio.conf'),
     retired:env.PRINT_CIRCUIT_DATA?join(env.PRINT_CIRCUIT_DATA,'retired.json'):new URL('./retired.json',import.meta.url),
   };

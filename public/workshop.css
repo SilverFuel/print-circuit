@@ -2,7 +2,9 @@ dialog.workshop{width:min(1280px,100% - 36px);height:min(910px,94dvh);max-height
 .workshop .dialogHead{gap:14px;z-index:10}
 .workshop .scope{margin-right:auto;color:var(--dim);font-size:13px}
 .workshop nav{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:14px 22px 0}
-.workshop nav button{font-weight:610;font-size:15px;color:#b8c2ce;min-height:44px;padding:0 18px;border-radius:9px}
+.workshop nav button{font-weight:610;font-size:15px;color:#b8c2ce;min-height:44px;padding:0 14px;border-radius:9px}
+.workshop nav button svg,.workshop nav .shopMore{display:none}
+#shopExtra{display:contents}
 .workshop nav button:hover{background:#202830}
 .workshop nav [aria-pressed=true]{color:var(--mint);background:#1c3830}
 #workRoot{padding:20px 22px 30px;min-width:0}
@@ -22,15 +24,36 @@ dialog.workshop{width:min(1280px,100% - 36px);height:min(910px,94dvh);max-height
   .bar:has([data-do=share]) .finishFlag{display:none}
   .bar:has([data-do=share]) #home span{display:none}
 }
-@media(max-width:700px){
-  dialog.workshop{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0}
-  .workshop .scope{font-size:11px}
-  .workshop .dialogHead{padding:8px 12px;gap:8px}
-  .workshop nav{padding:9px 10px 0;gap:2px}
-  .workshop nav button{padding:0 7px;font-size:13px}
-  #workRoot{padding:12px}
+/* The phone has a thumb dock and a second row of less frequent tools.
+   The dashboard and paired displays never get a second navigation bar. */
+@media(max-width:700px),(max-width:960px) and (max-height:500px){
+  dialog.workshop{
+    --dock:calc(72px + env(safe-area-inset-bottom));
+    --left:max(12px,env(safe-area-inset-left));--right:max(12px,env(safe-area-inset-right));
+    width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;
+    padding-bottom:var(--dock);scroll-padding-block:68px var(--dock);overscroll-behavior:contain
+  }
+  .workshop .scope{font-size:12px}
+  .workshop .dialogHead{padding:calc(6px + env(safe-area-inset-top)) var(--right) 6px var(--left);gap:10px}
+  .workshop .dialogHead .icon{min-width:44px;height:44px}
+  .workshop nav{
+    position:fixed;z-index:12;inset:auto 0 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;
+    padding:6px max(5px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(5px,env(safe-area-inset-left));
+    background:var(--card);border-top:1px solid #343b43;box-shadow:0 -6px 20px #0002
+  }
+  .workshop nav button,.workshop nav .shopMore{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+    min-height:56px;padding:0;font-size:clamp(11px,3vw,13px);font-weight:580
+  }
+  .workshop nav button svg{display:block}
+  .workshop nav .selected,.workshop nav [aria-expanded=true]{color:var(--mint);background:#1c3830}
+  #shopExtra{display:none;grid-column:1/-1;order:-1;grid-template-columns:1fr 1fr;gap:5px;padding:6px}
+  .shopMore[aria-expanded=true]+#shopExtra{display:grid}
+  #shopExtra button{min-height:46px;border:1px solid var(--edge);font-size:14px}
+  #workRoot{padding:16px var(--right) 16px var(--left)}
+  #shopNotice:not(:empty){top:calc(56px + env(safe-area-inset-top))}
 }
-@media(max-width:400px){.workshop nav button{font-size:12px;padding:0 5px}}
+@media(max-width:960px) and (max-height:500px){#shopExtra{grid-template-columns:repeat(3,1fr)}}
 .wu-links,.wu-backup{font-size:14px;color:#c3cfda;line-height:1.5;overflow-wrap:anywhere}
 .wu-links h3,.wu-backup h3{font-size:20px;margin:0;color:var(--ink)}
 .wu-links p,.wu-backup p{max-width:84ch;margin:8px 0 16px}
@@ -59,3 +82,11 @@ dialog.workshop{width:min(1280px,100% - 36px);height:min(910px,94dvh);max-height
   .wu-links summary::before{grid-row:span 2}
   .wu-counts{grid-template-columns:1fr 1fr}
 }
+
+.shopBridge:not([hidden]){display:flex;gap:10px;justify-content:space-between;align-items:center;margin:18px 22px 0;padding:12px 15px;
+  background:#172722;border:1px solid #2a493e;border-radius:12px;flex-wrap:wrap}
+.shopBridge>div{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap}
+.shopBridge span{font-size:14px;color:#becfc9;line-height:1.45}
+.shopBridge .btn{min-height:44px;color:var(--mint);border-color:#396052;font-weight:650}
+#workRoot[aria-busy=true]{pointer-events:none;opacity:.8}
+@media(max-width:700px){.shopBridge:not([hidden]){margin:10px 12px 0}.shopBridge>div{width:100%}.shopBridge .btn{flex:1}}

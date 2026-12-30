@@ -118,6 +118,7 @@
       return extra+'<button type="button" class="pp-link" data-rec="annotate" data-index="'+i+'">'+text+'</button>';
     };
     function printRow(r){
+      const entry=ctx.entries?.find(x=>x.passport===r.id);
       const issue=r.result==='failed';
       const badge=r.result==='passed'||r.resolved?'rc-good':issue?'rc-bad':'';
       const file=r.digest?'<small title="SHA-256 · '+e(r.digest)+'">File '+e(r.digest.slice(0,12))+'…'+
@@ -126,7 +127,8 @@
       return '<div class="pp-row"><div><b>'+e(r.name)+'</b><small>'+date(r.at)+'</small>'+file+'</div>'+
         '<div><span>'+e(setupText(r)||'Setup unknown')+'</span><small>'+(r.estimated!==null?r.estimated+' g estimated · ':'')+actual+'</small>'+
         (r.reason?'<small>'+e(r.reason)+'</small>':'')+(r.fix?'<small>'+(r.resolved?'Fix':'Tried')+' · '+e(r.fix)+'</small>':'')+'</div>'+
-        '<div><b class="'+badge+'">'+results[r.result]+(r.resolved?' · Resolved':'')+'</b>'+
+        '<div><b class="'+badge+'">'+(entry?.status==='partial'?entry.good+' passed · '+entry.rejected+' rejected':results[r.result])+(r.resolved?' · Resolved':'')+'</b>'+
+        (entry?button('run','View run','data-id="'+e(entry.id)+'"'):'')+
         (issue||/^(manual|observed):/.test(r.id)?button('edit',issue?'Edit fix':'Edit setup','data-id="'+e(r.id)+'"'):'')+'</div></div>';
     }
     function testRow(r){
@@ -170,6 +172,7 @@
         if(action.pp==='more'){limit+=8;list();}
         if(action.pp==='new')edit();
         if(action.pp==='edit')edit(action.id);
+        if(action.pp==='run')ctx.openWorkshop('models',{id:action.id});
       };
     }
     function edit(id,row){
@@ -181,6 +184,7 @@
         result:row.state==='failed'?'failed':row.state==='finished'?'passed':'unknown',reason:row.reason}):{});
       // A stale job can receive a final report after an operator saved notes.
       const finalResult=row?.state==='failed'?'failed':row?.state==='finished'?'passed':null;
+      const locked=ctx.entries?.some(x=>x.passport===existing?.id);
       const planned=existing && !/^(manual|observed):/.test(existing.id);
       const rolls=window.CircuitSupplies.inventory(ctx);
       const observed=id?.startsWith('observed:');
@@ -217,6 +221,7 @@
         '<button class="rc-primary" '+(isTest&&!rolls.length?'disabled':'')+'>Save '+(isTest?'calibration':'passport')+'</button>'+
         button('cancel','Cancel')+'</div></form>';
       const form=panel.querySelector('form');
+      if(locked&&form.elements.reason)form.elements.reason.readOnly=true;
       form.scrollIntoView({block:'nearest'});
       const error=message=>{form.querySelector('.rc-error').textContent=message;};
       panel.onclick=event=>{if(event.target.closest('[data-pp=cancel]'))draw();};
@@ -224,7 +229,7 @@
       panel.onchange=event=>{
         if(event.target.name==='result')form.querySelector('[data-failure]').hidden=event.target.value!=='failed';
       };
-      form.onsubmit=event=>{
+      form.onsubmit=async event=>{
         event.preventDefault();
         const values=Object.fromEntries(new FormData(form));
         const entryId=id||(isTest?'test:':'manual:')+crypto.getRandomValues(new Uint32Array(4)).join('-');
@@ -250,11 +255,13 @@
             reason:result==='failed'?values.reason.trim():'',fix:result==='failed'?values.fix.trim():'',
             resolved:result==='failed'&&!!values.resolved};
         }
+        if(locked)record={...current,fix:record.fix,resolved:record.resolved};
         const next=[record,...before.filter(r=>r.id!==entryId)];
         if(!valid(key,next))return error('Check the setup and measurement.');
         const expected={[key]:before};
         if(roll)expected.rolls=rolls;
-        if(!ctx.commit({[key]:next},expected))return error('Could not save. Check browser storage and reopen the entry if it changed elsewhere.');
+        if(!await ctx.commit({[key]:next},expected))return error(ctx.shared?'Reopen this entry and check the original production record.':
+          'Could not save. Check browser storage and reopen the entry if it changed elsewhere.');
         ctx.message(isTest?'Calibration saved.':'Passport saved.');
         expanded=true;query='';filter=log?'failed':'';limit=8;
         draw();

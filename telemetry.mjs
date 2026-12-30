@@ -360,6 +360,104 @@ class Tools {
   }
 }
 
+// The dashboard merges sparse updates for display. A print review also needs
+// to know which fields actually arrived, when they arrived, and whether the
+// conditions changed and reverted while an owner was reading a review.
+// This evidence is private to a single, non-retained monitoring connection.
+export const printFreshness = 90000
+class PrintReadings {
+  fields = {state:'unknown'}
+  slots = new Map()
+  revision = 0
+
+  record(target, key, value, now) {
+    const stamp = key + 'At'
+    if (target[key] !== value || now < target[stamp] || now - target[stamp] > printFreshness) this.revision++
+    target[key] = value
+    target[stamp] = now
+  }
+
+  update(p, filaments, now) {
+    const add = (key, value) => this.record(this.fields, key, value, now)
+    if ('gcode_state' in p) add('state', states.get(p.gcode_state) ?? 'unknown')
+    // Job activity can arrive before its new state in a later delta.
+    const progress = number(p.mc_percent, 100)
+    if (this.fields.state === 'idle' && (number(p.mc_remaining_time, 1000000) > 0 ||
+        (progress > 0 && progress < 100))) add('state', 'unknown')
+    if ('print_error' in p) add('error', integer(p.print_error))
+    // Even messages suppressed by an installed dictionary require Studio
+    // review. Only an explicit empty list clears the private HMS check.
+    if ('hms' in p) add('hms', Array.isArray(p.hms) ? p.hms.length : null)
+    if ('nozzle_diameter' in p) add('diameter', number(p.nozzle_diameter, 2, 0.01))
+    if (!('ams' in p)) return
+    const ams = p.ams
+    const invalidate = () => {
+      this.slots.clear()
+      this.revision++
+    }
+    if (!isObject(ams)) return invalidate()
+    if ('tray_exist_bits' in ams) add('trayMask', hex(ams.tray_exist_bits))
+    if ('ams_exist_bits' in ams) add('unitMask', hex(ams.ams_exist_bits))
+    if ('ams' in ams && (!Array.isArray(ams.ams) || !ams.ams.length)) return invalidate()
+    const seen = new Set()
+    for (const data of ams.ams ?? []) {
+      if (!isObject(data) || ('tray' in data && !Array.isArray(data.tray))) return invalidate()
+      const id = integer(data.id, 135)
+      if (id === null || ('info' in data && hex(data.info) === null)) return invalidate()
+      const unit = filaments.units.get(id)
+      for (const tray of data.tray ?? []) {
+        if (!isObject(tray)) return invalidate()
+        const index = integer(tray.id, 8)
+        const key = id * 256 + index
+        if (index === null || seen.has(key) || ('state' in tray && integer(tray.state) === null)) return invalidate()
+        seen.add(key)
+        const slot = unit.slots.get(index)
+        const profile = typeof tray.tray_info_idx === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(tray.tray_info_idx)
+          ? tray.tray_info_idx : null
+        let entry = this.slots.get(key)
+        // A changed roll cannot inherit its predecessor's observations. In
+        // particular, receiving a percentage alone never refreshes material.
+        if (!entry || entry.empty !== slot.empty || entry.tag !== slot.tag ||
+            (entry.material && slot.material !== entry.material) ||
+            (entry.color && slot.color !== entry.color) ||
+            ('tray_info_idx' in tray && 'profile' in entry && profile !== entry.profile)) {
+          entry = {unit:id, number:index+1, empty:slot.empty, tag:slot.tag}
+          this.slots.set(key, entry)
+          this.revision++
+        }
+        if (slot.empty || slot.conflict) continue
+        const note = (key, value) => this.record(entry, key, value, now)
+        if ('tray_type' in tray) note('material', slot.material)
+        if ('tray_color' in tray) note('color', slot.color)
+        if ('tag_uid' in tray) note('tag', slot.tag)
+        if ('tray_info_idx' in tray) note('profile', profile)
+        if ('remain' in tray) note('remaining', slot.remaining)
+        if ('nozzle_temp_min' in tray) note('nozzleMin', integer(tray.nozzle_temp_min, 500, 1))
+        if ('nozzle_temp_max' in tray) note('nozzleMax', integer(tray.nozzle_temp_max, 500, 1))
+      }
+    }
+    // Presence bits can change without any accompanying tray records.
+    for (const [key, slot] of this.slots) {
+      const unit = filaments.units.get(slot.unit)
+      const absent = slot.unit < 4 && this.fields.unitMask != null && !(this.fields.unitMask & (1 << slot.unit))
+      const empty = absent || unit.slots.get(slot.number - 1).empty
+      if (slot.empty !== empty) {
+        this.slots.set(key, {unit:slot.unit, number:slot.number, empty})
+        this.revision++
+      }
+      const entry = this.slots.get(key)
+      if (entry.type !== unit.type) {
+        entry.type = unit.type
+        this.revision++
+      }
+    }
+  }
+
+  snapshot() {
+    return {...this.fields, revision:this.revision, slots:[...this.slots.values()].map(slot => ({...slot}))}
+  }
+}
+
 export class Telemetry {
   readingAt = null
   estimateAt = null
@@ -372,6 +470,7 @@ export class Telemetry {
   #model
   #hasChamber
   #filaments = new Filaments()
+  #print = new PrintReadings()
   #identity = {}
   #error = null
   #hms = null
@@ -446,6 +545,7 @@ export class Telemetry {
       changed = updateHeat(s.chamber, p, 'chamber', 150, p.device?.ctc?.info?.temp) || changed
     }
     changed = this.#filaments.update(p.ams) || changed
+    this.#print.update(p, this.#filaments, now)
     for (const [field,name] of [['cooling_fan_speed','Part'],['big_fan1_speed','Auxiliary'],['big_fan2_speed','Chamber'],['heatbreak_fan_speed','Hotend']]) {
       if (!(field in p)) continue
       const level = integer(p[field],15)
@@ -483,6 +583,11 @@ export class Telemetry {
       return true
     }
     return false
+  }
+
+  printSnapshot() {
+    const tools = this.#tools
+    return {...this.#print.snapshot(), multiTool:tools.dual || tools.rackKnown || tools.heads.has(1)}
   }
 
   snapshot(now = Date.now()) {

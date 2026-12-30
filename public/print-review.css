@@ -1,0 +1,114 @@
+.sl-state.pr-approved{color:var(--mint);background:#1d3931}
+.sl-state.pr-opened,.sl-state.pr-claimed{color:#b6ddff;background:#203449}
+.sl-state.pr-uncertain{color:#ffca90;background:#3c3024}
+.sl-row .sl-state.pr-opened{padding-inline:8px}
+.sl .pr-start{width:100%;margin-top:16px;min-height:46px;font-size:15px}
+.pr{max-width:1100px;margin:auto;line-height:1.45}
+.pr .sl-title{margin-bottom:12px}
+.pr .sl-title h3{min-width:0}
+.pr .btn{scroll-margin-top:85px}
+.pr-body,.pr-left,.pr-card,.pr-slots,.pr-target>label{display:grid;grid-template-columns:minmax(0,1fr)}
+.pr-body{grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);gap:20px;align-items:start}
+.pr-left,.pr-card{gap:14px}
+.pr-card,.pr-plate{border:1px solid var(--border);border-radius:16px;background:var(--card);padding:18px}
+.pr-card{min-width:0;scroll-margin-top:85px}
+.pr-card b,.pr-plate b{font-weight:600}
+.pr-id>div,.pr-check>span,.pr-slot>span,.pr-destination>div,.pr-message>div,.pr-specs>span{min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.pr-card p,.pr-card small,.pr-plate small,.pr-activity{color:var(--muted);line-height:1.45}
+.pr-card small,.pr-plate small{font-size:13px;display:block;margin-top:2px}
+.pr-activity:not(:empty){margin:0 0 12px}
+.pr-body[inert]{opacity:.6}
+.pr-plate{padding-bottom:4px}
+.pr-heading,.pr-id,.pr-id>span,.pr-specs,.pr-specs>span,.pr-report,.pr-slot,.pr-destination,.pr-message,
+.pr-check,.pr-consent,.pr-passed summary{display:flex;align-items:center;gap:10px}
+.pr-heading{justify-content:space-between;flex-wrap:wrap}
+.pr-heading h4{font-size:19px;letter-spacing:-.45px}
+.pr-time{font-size:13px;color:#b6ddff;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pr-id>span{flex:none;justify-content:center;width:66px;height:44px;color:var(--mint);position:relative}
+.pr-number svg{width:100%;height:auto}
+.pr-id .pr-number b{position:absolute;transform:skew(-11deg);font:750 19px/1 var(--speed,"Bahnschrift","Segoe UI",system-ui,sans-serif);letter-spacing:-.6px}
+.pr-sectors{margin-left:auto;display:flex;gap:3px;transform:skew(-15deg);min-width:0}
+.pr-sectors i{width:6px;height:13px;border-radius:1px;background:#5dcfab}
+.pr-sectors .pr-block{background:#ffcc86}
+.pr-time{padding:4px 9px;border-radius:6px;background:#223240}
+.pr-id b{font-size:18px;line-height:1.25;letter-spacing:-.35px}
+.pr-specs{flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:13px}
+.pr-specs>span{gap:6px}
+.pr-specs svg{color:var(--muted)}
+.pr-plate summary,.pr-revoke summary{font-size:13px;line-height:20px;padding:12px 0}
+.pr-plate code{display:block;font-size:12px;color:#c3cfdc;padding-bottom:12px}
+/* WebKit can include the full native option width in the dialog's scroll area. */
+.pr-target{overflow:hidden;overflow:clip}
+.pr-target>label,.pr-sources>b{font-size:15px;font-weight:585;gap:8px}
+.pr-target select{font-size:15px;font-weight:450;min-width:0;width:100%;height:46px;text-overflow:ellipsis}
+.pr-report{font-size:13px;gap:6px;color:var(--muted);margin-top:-6px}
+.pr-sources>p,.pr-slots{margin-top:9px}
+.pr-slots{gap:9px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.pr-slot{padding:11px 12px;border:1px solid #38424c;background:#222830;min-height:66px;border-radius:12px;line-height:1.35;
+  scroll-margin-block:85px;min-width:0;overflow-wrap:anywhere}
+.pr-slot[aria-pressed=true]{background:#1d3931;border-color:var(--mint);box-shadow:inset 0 0 0 1px var(--mint)}
+.pr-slot[aria-pressed=true] b{color:var(--mint)}
+.pr-slot b{display:block;margin-bottom:2px}
+.pr-slot small{font-size:12px;font-variant-numeric:tabular-nums}
+.pr-swatch{flex:none;width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff45,0 2px 4px #0002;
+  background:radial-gradient(circle at center,#192126 18%,#a4adba66 20%,transparent 25%),
+  var(--pr-color,repeating-linear-gradient(-45deg,#58616d 0 3px,#303740 3px 6px))}
+.pr-message{align-items:start;padding:13px;border-radius:11px;background:#203332;color:#a4edd8}
+.pr-message p{margin-top:3px;color:#b6d6d2}
+.pr-message.pr-warn{background:#382c21;color:#ffd499}
+.pr-message.pr-warn p{color:#efcfa8}
+.pr-body>.pr-message{grid-column:1/-1}
+.pr-passed{border-block:1px solid var(--border)}
+.pr-passed summary{list-style:none;color:var(--mint);font-size:14px;line-height:20px;padding-block:12px;gap:6px}
+.pr-passed summary::-webkit-details-marker{display:none}
+.pr-passed summary svg:last-child{margin-left:4px}
+.pr-passed[open] summary svg:last-child{transform:rotate(180deg)}
+.pr-passed p{margin:0 0 10px;font-size:13px}
+.pr-passed p b{color:#dce6f0}
+.pr-card .pr-prompt{font-size:15px;color:var(--ink);font-weight:500}
+.pr-check,.pr-consent{align-items:start;min-height:44px;cursor:pointer;padding-block:7px;gap:12px}
+.pr-confirm{margin-block:-6px}
+.pr-confirm:empty{display:none}
+.pr-check input,.pr-consent input{flex:none;accent-color:var(--mint);width:21px;height:21px;margin:0;cursor:pointer}
+.pr-check input:checked+span b{color:var(--mint)}
+.pr-destination{border-radius:10px;padding:12px;background:#222b34}
+.pr-destination b{font-size:16px}
+.pr-consent{padding-block:3px;color:#e3ebf4}
+.pr-decision .btn{white-space:normal;text-align:center;height:auto;min-height:46px;padding:10px 12px;width:100%}
+.pr-card .pr-note{font-size:13px}
+.pr-revoke{border-top:1px solid var(--border)}
+.pr-revoke .btn{margin-block:10px}
+@media(hover:hover){
+  .pr-slot:not([aria-pressed=true]):enabled:hover{background:#2a333f;border-color:#526275}
+}
+@media(max-width:940px){
+  .pr-body{gap:14px}
+  .pr-left,.pr-card{gap:12px}
+  .pr-slot{padding:10px;gap:8px}
+}
+@media(max-width:810px){
+  .pr{max-width:620px}
+  .pr-body{grid-template-columns:minmax(0,1fr);gap:12px}
+  .pr .sl-title{margin-bottom:8px;flex-wrap:nowrap}
+  .pr .sl-title h3{font-size:22px}
+  .pr-target select{font-size:16px}
+  .pr-card,.pr-plate{padding:14px}
+  .pr-plate{padding-bottom:2px}
+  .pr-plate small,.pr-card small{font-size:13px}
+  .pr-decision .btn{font-size:15px;min-height:48px}
+  .pr-slot{font-size:14px}
+  .pr-card{scroll-margin-top:66px}
+}
+@media(max-width:385px){
+  .pr-slots{gap:6px}
+  .pr-slot{gap:6px;padding:9px 7px;font-size:13px}
+  .pr-slot small{font-size:12px}
+  .pr-slot .pr-swatch{width:17px;height:17px}
+  .pr-heading h4{font-size:17px}
+  .pr-id b{font-size:16px}
+  .pr-id>span{width:52px;height:36px}
+  .pr-id .pr-number b{font-size:15px}
+  .pr-sectors{gap:2px}
+  .pr-sectors i{width:4px;height:11px}
+  .pr-card,.pr-plate{padding-inline:12px}
+}

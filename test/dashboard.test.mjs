@@ -319,6 +319,14 @@ test('an extra screen needs a one-use code and never gains owner actions',async 
   assert.equal(view.body.owner,false);
   assert(!('addresses' in view.body || 'manual' in view.body.devices[0] || 'sharing' in view.body
     || 'instance' in view.body || 'needsPreferences' in view.body));
+  assert.equal((await client('/api/models',null,accepted.body.key)).status,403);
+  for(const action of ['status','inspect','start','code','revoke','stop'])
+    assert.equal((await client('/api/remote/'+action,{},accepted.body.key)).status,403);
+  assert.equal((await client('/api/models/changes',null,accepted.body.key)).status,403);
+  for (const method of ['check','recover','list','import','edit','organize','detail','thumbnail','preview','download','restore','index',
+    'slice-config','slice-save','slice-remove','slice-queue','slice-jobs','slice-job','slice-cancel','slice-layers',
+    'slice-preview','slice-project','slice-gcode','print-review','print-approve','print-open','print-export','print-release'])
+    assert.equal((await client('/api/models/'+method,{},accepted.body.key)).status,403,method);
   for (const path of ['/api/start','/api/stop','/api/share','/api/unshare','/api/settings','/api/initialize','/api/diagnostics'])assert.equal((await client(path,{},accepted.body.key)).status,403);
   await owner('/api/unshare',{});
   assert.equal((await client('/api/state',null,accepted.body.key)).status,403);
@@ -394,7 +402,7 @@ test('command-line monitoring starts immediately and serves only the approved bo
   await app.listen();
   assert(mon.enabled);
   const owner=endpoints[0];
-  for(const file of ['/hotend.js','/hotend.css','/help.js','/care.js','/care.css','/store.js','/search.js','/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/labels.js','/projects.js','/passports.js','/utilities.js','/diagnostics.js','/diagnostics.css','/station.js','/reel.js','/station.css','/planner.css','/supplies.css','/records.css','/workshop.css']){
+  for(const file of ['/model-sync.js','/remote.js','/remote.css','/access-qr.js','/model-query.js','/model-surface.js','/model-viewer.js','/model-sample.js','/models.js','/models.css','/slice-viewer.js','/slice-viewer.css','/slicing.js','/slicing.css','/hotend.js','/hotend.css','/help.js','/care.js','/care.css','/store.js','/search.js','/notices.js','/motion.js','/motion.css','/board.css','/printer.svg','/planner.js','/supplies.js','/records.js','/workshop.js','/labels.js','/projects.js','/passports.js','/utilities.js','/diagnostics.js','/diagnostics.css','/station.js','/reel.js','/station.css','/planner.css','/supplies.css','/records.css','/workshop.css']){
     assert.equal((await owner(file)).status,200,file);
   }
   for(const file of ['/server.mjs','/retired.json','/custom.js','/images/../style.css']){

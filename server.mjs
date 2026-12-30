@@ -3,8 +3,11 @@ import {readFileSync} from 'node:fs';
 import {networkInterfaces} from 'node:os';
 import {randomInt,randomBytes} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {readStudio} from './studio.mjs';
+import {readStudio,studioPaths} from './studio.mjs';
 import {artworkFile,copyArtwork} from './launcher/artwork.mjs';
+import {modelService} from './model-service.mjs';
+import {installedStudio} from './slice-profiles.mjs';
+import {remoteAccess} from './remote-access.mjs';
 import {Monitor,localIP} from './monitor.mjs';
 
 const mime={js:'text/javascript',css:'text/css',html:'text/html',png:'image/png',svg:'image/svg+xml'};
@@ -16,11 +19,11 @@ function send(res,status,body,type) {
   res.end(type ? body : JSON.stringify(body));
 }
 
-async function json(req) {
+async function json(req,limit=32768) {
   let total=0,buf=[];
   for await(const chunk of req) {
     total+=chunk.length;
-    if(total>32768) throw Error();
+    if(total>limit) throw Error();
     buf.push(chunk);
   }
   return JSON.parse(Buffer.concat(buf).toString('utf8'));
@@ -28,7 +31,7 @@ async function json(req) {
 
 function staticFile(url,res) {
   const path=url==='/' ? '/index.html' : url;
-  if(!/^\/(index\.html|(?:app|sample|search|alerts|notices|order|oled|help|store|labels|projects|passports|utilities|reel)\.js|(?:style|board)\.css|(?:motion|workshop|planner|supplies|station|diagnostics|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
+  if(!/^\/(index\.html|(?:app|access-qr|sample|search|alerts|notices|order|oled|help|store|labels|projects|passports|utilities|reel|model-query|model-sync|model-surface|model-viewer|model-sample)\.js|(?:style|board)\.css|(?:motion|remote|workshop|models|slicing|print-review|production|production-insights|slice-viewer|planner|supplies|station|diagnostics|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
   try{
     const file=path.startsWith('/images/') ? artworkFile(path.slice('/images/'.length,-4)) :
       new URL('./public'+path,import.meta.url);
@@ -44,24 +47,31 @@ function listen(server,port,host) {
   });
 }
 
-export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=false,loadStudio=readStudio) {
+export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=false,loadStudio=readStudio,
+                          modelDirectory=studioPaths().modelDirectory,slicing={},transport) {
   // The launcher waits for the first owner tab to apply hidden printers
   // before discovery. Other tabs must not replay stale preferences later.
+  const models=modelService(modelDirectory,{installation:installedStudio(studioPaths().resources),
+    printSnapshot:()=>monitor.printSnapshot(),instance:()=>instance,...slicing,onActivity:checkWindows});
   let instance=token();
   let needsPreferences=true;
   let share=null, openingShare=null;
   let windows=0, shutdownTimer, closing=false;
+  const remote=remoteAccess({transport,listen,onActivity:checkWindows,models,send,json,
+    instance:()=>instance,snapshot:()=>monitor.snapshot(false)});
   function checkWindows() {
     clearTimeout(shutdownTimer);
-    if(idleMs && !windows && !share && !closing)shutdownTimer=setTimeout(close,idleMs);
+    if(idleMs && !windows && !share && !closing && !models.busy() && !remote.busy())shutdownTimer=setTimeout(close,idleMs);
   }
   function close() {
     closing=true;
+    const stopped=Promise.all([remote.close(),models.close()]);
     clearTimeout(shutdownTimer);
     closeShare();
     monitor.stop();
     server.close();
     server.closeAllConnections();
+    return stopped;
   }
   function closeShare() {
     openingShare=null;
@@ -111,6 +121,7 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
       res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
       const host=req.socket.localAddress+':'+req.socket.localPort;
       if(req.headers.host!==host || (!owner && (!share || !localIP(req.socket.remoteAddress))) ||
+         (owner && Object.keys(req.headers).some(k=>/^(?:forwarded$|x-forwarded-|tailscale-)/.test(k))) ||
          (req.headers.origin && req.headers.origin!=='http://'+host) ||
          (req.headers['sec-fetch-site']==='cross-site' && req.url.startsWith('/api/'))) return send(res,403,{});
       try{
@@ -129,6 +140,18 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
           }
           if (!share.clients.has(req.headers['x-screen']))return send(res,401,{});
         }
+        if(req.url.startsWith('/api/remote/')){
+          if(!owner)return send(res,403,{});
+          const valid=()=>!closing && !res.destroyed && req.headers['x-printroom-instance']===instance;
+          return await remote.control(req,res,{host,valid});
+        }
+        if(req.url==='/api/models' || req.url.startsWith('/api/models/')){
+          if(!owner)return send(res,403,{});
+          // Recheck the current instance after reading an upload and before
+          // returning any private result. Paired screens never reach a worker.
+          const valid=()=>!closing && !res.destroyed && req.headers['x-printroom-instance']===instance;
+          return await models.handle(req,res,{host,valid,send,json});
+        }
         if(owner && idleMs && req.method==='GET' && req.url==='/api/window'){
           // Track real browser connections, including minimized windows.
           windows++;
@@ -142,6 +165,7 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
           const state=monitor.snapshot(owner);
           if(owner){
             state.instance=instance;
+            state.production=models.production();
             state.needsPreferences=needsPreferences;
             state.browserMode=!!idleMs;
             checkWindows();
@@ -208,6 +232,8 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
     return 10*monitor.devices.filter(d=>(d.manual||d.automatic||'').startsWith(prefix)).length+Number(a.startsWith('192.168.'));
   }
   const server=http.createServer(handler(true));
+  // Keep the byte limit and inspect every forwarded or repeated field.
+  server.maxHeadersCount=0;
   return {server,get monitor(){return monitor;},listen:async(port=0)=>{
     const bound=await listen(server,port,'127.0.0.1');
     if(autoStart && !idleMs)monitor.start();

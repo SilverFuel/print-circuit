@@ -1,0 +1,48 @@
+/* Private access is managed only from the direct owner settings dialog. */
+#privateAccess{display:grid;gap:18px;min-width:0;font-size:15px;overflow-wrap:anywhere}
+#privateAccess>*{min-width:0}
+#privateAccess h3{font-size:16px;margin:0}
+#privateAccess p{line-height:1.5;margin:4px 0 0}
+#privateAccess .btn{min-height:44px}
+#privateAccess [disabled]{opacity:.52;cursor:not-allowed}
+#privateAccess[aria-busy=true] :is(button,input,select){pointer-events:none;opacity:.7}
+#privateAccess .ra-status{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--edge);padding-bottom:17px}
+.ra-status>span{background:#2b313b;border:1px solid #3a414c;border-radius:14px;width:48px;height:48px;display:grid;place-items:center;flex:none}
+.ra-status.on>span{background:#1b372f;border-color:#235443;color:var(--mint)}
+#privateAccess .ra-status.on h3{color:var(--mint)}
+#privateAccess .ra-steps{margin:0;padding:0;list-style:none;counter-reset:step;display:grid;gap:16px}
+.ra-steps li{position:relative;padding-left:39px}
+.ra-steps li::before{counter-increment:step;content:counter(step);display:grid;place-items:center;position:absolute;left:0;top:-1px;width:26px;height:26px;background:#253c35;border-radius:8px;color:var(--mint);font-size:14px;font-weight:700}
+.ra-facts{margin:0;display:grid;gap:12px}
+.ra-facts div,.ra-port,.ra-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.ra-facts dt,.ra-port{font-size:14px;color:var(--dim)}
+.ra-facts dd{margin:0;font-weight:600}
+.ra-port select{min-width:120px;border-radius:9px;background:var(--bg);border:1px solid #373e48;min-height:44px;padding:0 11px;color:var(--ink)}
+#privateAccess .ra-port+p{margin-top:-12px}
+.ra-note,.ra-device,.ra-confirm{background:#13171b;border:1px solid var(--edge);padding:15px;border-radius:14px}
+#privateAccess .ra-note p+p{margin-top:10px}
+.ra-consent{display:flex;align-items:flex-start;gap:11px;cursor:pointer;font-weight:500}
+.ra-consent input{flex:none;width:20px;height:20px;accent-color:var(--mint);margin:0}
+.ra-actions:has(>:only-child){justify-content:flex-end}
+.ra-connect{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
+.ra-connect>div:only-child{grid-column:1/-1}
+.ra-qr{width:160px;background:white;border-radius:12px;overflow:hidden;padding:4px}
+.ra-qr svg{width:100%;height:auto;aspect-ratio:1;shape-rendering:crispEdges}
+.ra-url{font-size:15px;line-height:1.4;margin-top:8px;font-weight:600;user-select:all}
+#privateAccess .ra-connect .link{padding-left:0;margin-bottom:-6px;color:var(--mint)}
+.ra-code:not(:empty){display:grid;gap:5px;margin-top:14px;padding-top:10px;border-top:1px solid var(--edge);text-align:center}
+.ra-code strong{font:700 clamp(18px,4.7vw,28px)/1.3 ui-monospace,monospace;letter-spacing:.04em;color:var(--mint);white-space:nowrap}
+.ra-expiry{font-size:13px;font-variant-numeric:tabular-nums;color:var(--dim)}
+#privateAccess .ra-danger{color:#ffaaa6;background:#351f24;border-color:#62363f}
+#privateAccess .ra-message{color:var(--mint);margin:0}
+#privateAccess .ra-message.bad{color:#ffc183}
+#privateAccess .ra-message:empty{display:none}
+.ra-confirm .ra-actions{margin-top:15px}
+#privateAccess summary{font-size:14px;cursor:pointer;font-weight:600}
+@media(max-width:510px){
+ #privateAccess .ra-connect{display:block}
+ .ra-qr{margin:0 auto 18px}
+ .ra-facts div{display:grid;gap:5px}
+ .ra-actions>.btn{flex:1 1 auto;justify-content:center;white-space:normal}
+ #privateAccess .ra-steps li{padding-left:34px}
+}

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#11151a">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <meta name="apple-mobile-web-app-title" content="Print Circuit">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Print Circuit</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="apple-touch-icon" href="/mobile-maskable.png">
+  <link rel="manifest" href="/mobile.webmanifest" crossorigin="use-credentials">
+  <link rel="stylesheet" href="/models.css">
+  <link rel="stylesheet" href="/slice-viewer.css">
+  <link rel="stylesheet" href="/slicing.css">
+  <link rel="stylesheet" href="/print-review.css">
+  <link rel="stylesheet" href="/production-insights.css">
+  <link rel="stylesheet" href="/production.css">
+  <link rel="stylesheet" href="/mobile.css">
+  <script defer src="/model-surface.js"></script>
+  <script defer src="/model-viewer.js"></script>
+  <script defer src="/slice-viewer.js"></script>
+  <script defer src="/model-sync.js"></script>
+  <script defer src="/print-review.js"></script>
+  <script defer src="/production-insights.js"></script>
+  <script defer src="/production.js"></script>
+  <script defer src="/slicing.js"></script>
+  <script defer src="/models.js"></script>
+  <script defer src="/owner-device.js"></script>
+  <script defer src="/mobile.js"></script>
+</head>
+<body>
+  <header>
+    <div class="frame">
+      <h1><img src="/mark.svg" width="27" height="27" alt="">Print Circuit</h1>
+      <span class="privacy">
+        <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true">
+          <rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/>
+        </svg>
+        Private
+      </span>
+    </div>
+  </header>
+  <main id="gate" tabindex="-1">
+    <div class="connect">
+      <h2 role="status">Checking access…</h2>
+      <p>Keep Tailscale connected and Print Circuit open on your computer.</p>
+      <noscript>Enable JavaScript to use Print Circuit.</noscript>
+    </div>
+  </main>
+  <dialog id="workspace" open hidden aria-label="Owner workspace">
+    <div class="frame" id="notice" role="status" hidden></div>
+    <main class="frame" id="content" tabindex="-1"></main>
+    <nav aria-label="Main"></nav>
+  </dialog>
+  <template id="install-guide">
+    <details class="install">
+      <summary>Install Print Circuit</summary>
+      <button type="button" class="btn" data-install hidden>Install app</button>
+      <p><strong>iPhone or iPad</strong> · In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if shown and tap Add.</p>
+      <p><strong>Android</strong> · In Chrome, open the ⋮ menu, choose Add to Home screen or Install app, then confirm.</p>
+      <p>Open Print Circuit from your home screen. If it asks for access, use a new code from your computer.</p>
+    </details>
+  </template>
+</body>
+</html>

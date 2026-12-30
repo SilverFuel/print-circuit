@@ -201,24 +201,25 @@
       warning.hidden=false;
       warning.scrollIntoView({block:'nearest'});
     };
-    function save(key,data,expected) {
+    async function save(key,data,expected) {
       const ok=expected && ctx.commit?ctx.commit({[key]:data},expected):ctx.write(key,data);
-      if (!ok) throw Error('Could not save. Reopen this tab to check for changes and available storage.');
+      if (!await ok) throw Error(ctx.shared?'Could not save. Refresh this tool and check the reserved stock.':
+        'Could not save. Reopen this tab to check for changes and available storage.');
     }
     function view(html,click,send) {
       station=null;
       warning.hidden=true;
       page.innerHTML=html;
-      page.onclick=e=>{
+      page.onclick=async e=>{
         const action=e.target.closest('[data-supply]')?.dataset.supply;
         if (!action) return;
         warning.hidden=true;
-        try { click(action,e.target); } catch (error) { warn(error); }
+        try { await click(action,e.target); } catch (error) { warn(error); }
       };
-      page.onsubmit=e=>{
+      page.onsubmit=async e=>{
         e.preventDefault();
         warning.hidden=true;
-        try { send(inputValues(e.target)); } catch (error) { warn(error); }
+        try { await send(inputValues(e.target)); } catch (error) { warn(error); }
       };
     }
 
@@ -247,7 +248,7 @@
               <meter min="0" max="${r.capacity}" value="${r.grams}" aria-label="Remaining grams"></meter></div>
             ${buttons(button('label-'+i,'QR label'),button('use-'+i,'Use / weigh'),button('edit-'+i,'Edit'))}</article>`;
         }).join('')}</div><p class="sp-empty">${all.length?'No matching rolls.':'Add a roll or choose a Spoolman JSON export to get started.'}</p>
-        <p>Stock changes when you update it here or record usage in Plan. Assign a roll in Edit to label an AMS slot on this board.</p>`,a=>{
+        <p>Stock changes after weighing, manual updates or recorded usage in Plan and Production. Assign a roll in Edit to label an AMS slot on this board.</p>`,a=>{
         if (a==='station') {
           view('<section class="station" aria-label="Spool station"></section>');
           station=window.CircuitStation.mount(page.firstElementChild,ctx,{
@@ -290,7 +291,7 @@
           const result=importSpools(data,current);
           if (!box.isConnected || !page.contains(file)) return;
           if (!result.added) throw Error('No new rolls. Duplicate, archived and incomplete spools are skipped.');
-          save('rolls',result.rolls,{rolls:current}); rolls();
+          await save('rolls',result.rolls,{rolls:current}); rolls();
           message('Added '+result.added+' rolls · '+result.skipped+' skipped.');
         } catch(error) { warn(error instanceof SyntaxError?Error('Choose a valid JSON file.'):error); }
       };
@@ -311,9 +312,9 @@
       page.querySelector('.sp-label').append(svg);
       page.closest('dialog')?.scrollTo(0,0);
     }
-    function storeRoll(next,original) {
+    async function storeRoll(next,original) {
       const list=inventory(ctx), planner=ctx.read('planner',[]);
-      save('rolls',updateInventory(list,planner,original,next),{rolls:list,planner});
+      await save('rolls',updateInventory(list,planner,original,next),{rolls:list,planner});
       rolls(original?undefined:next.id);
       if(!original)page.querySelector('.sp-record')?.scrollIntoView({block:'nearest'});
     }
@@ -355,12 +356,12 @@
         if (!next.material || next.grams>next.capacity) throw Error('Enter a material and check the remaining weight.');
         if (v.slot==='keep' || (!slotChanged && index>=0 && !!v.follow===!!r.tag)) {
           if (material(r.material)!==material(next.material)) throw Error('Unassign first to change materials.');
-          storeRoll(next,r);
+          return storeRoll(next,r);
         } else {
           const old=places[v.slot], current=old && targets(ctx).find(t=>t.key===old.key);
           if (old && (!current || !sameSlot(old.slot,current.slot)))
             throw Error('This AMS slot changed. Reopen the roll to see the current slots.');
-          storeRoll(assign(inventory(ctx),next,current,!!v.follow),isNew?undefined:r);
+          return storeRoll(assign(inventory(ctx),next,current,!!v.follow),isNew?undefined:r);
         }
       });
       const f=page.querySelector('form').elements;
@@ -416,13 +417,13 @@
         <p>Failure markup applies before packaging. Profit markup applies to the full cost. Currency changes labels only. Estimates leave stock unchanged.</p>
         <div class="sp-actions">${field('title','Rate preset name','',nameAttrs+' required')}
         ${submit('Save rates')+button('delete','Delete preset','sp-remove')}</div></form>`,
-        a=>{
+        async a=>{
           if (a==='projects') return window.CircuitProjects.mount(page,ctx,{view,save,costs,button,buttons,submit,field,num,option,currencies,label,reserved});
           if (a!=='delete'|| f.preset.value==='') return;
           const index=+f.preset.value;
-          save('costPresets',presets.filter((_,i)=>i!==index));
+          await save('costPresets',presets.filter((_,i)=>i!==index));
           costs();
-        },v=>{
+        },async v=>{
           const name=text(v.title);
           if (!name) throw Error('Give these rates a name.');
           const roll=all[v.roll];
@@ -431,7 +432,7 @@
           const preset={name,currency:v.currency};
           for (const key in rates) preset[key]=+v[key];
           const next=[preset,...presets.filter(p=>p.name!==name)];
-          save('costPresets',next);
+          await save('costPresets',next);
           presets.splice(0,presets.length,...next);
           f.preset.innerHTML=option('','Example rates')+next.map((p,i)=>option(i,esc(p.name))).join('');
           f.preset.value='0';
@@ -464,6 +465,8 @@
         if (selected) {
           const held=reserved(ctx.read('planner',[]),selected.id);
           const shortage=round(v.grams+held-selected.grams);
+          if (ctx.shared && held>0 && shortage<=0)
+            output.innerHTML+='<small>'+round(selected.grams-held)+' g free · '+held+' g reserved on this roll.</small>';
           if (shortage>0) output.innerHTML+=`<small class="sp-low">${shortage} g short · ${held} g reserved on this roll.</small>`;
         }
       }

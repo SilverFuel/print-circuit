@@ -77,11 +77,17 @@
       [r.rolls,'Rolls'],[r.planner,'Orders'],[r.projects,'Projects'],[r.passports,'Passports'],
       [r.calibrations,'Calibrations'],[r['print-history'],'Print records'],[r.service?.tasks,'Service tasks'],[r.service?.log,'Service entries']
     ].map(([rows,label])=>'<div><strong>'+(rows?.length||0)+'</strong>'+label+'</div>').join('');
-    root.innerHTML='<section class="wu-backup"><h3>Workshop backup</h3>'+
+    root.innerHTML='<section class="wu-backup">'+(ctx.sharedRecords?
+      '<h3>Shared production backup</h3><p>Quit Print Circuit and copy the entire private models.local folder to a secure location. Keep it together to preserve model versions, outstanding Studio handoffs, production history, reservations and shared Workshop records.</p>'+
+      '<p>A portable Workshop copy includes the current six shared sections and this browser’s other records. It omits run history and active plate reservations. Use the complete folder for recovery.</p>'+
+      '<button class="btn wu-portable" type="button">Download portable Workshop copy</button>':'')+
+      '<h3>'+(ctx.sharedRecords?'Original browser backup':'Workshop backup')+'</h3>'+
       '<p>Move your records to another browser or keep a local copy. Includes orders, filament, costs, print history, uptime, service and care. Keep this file private. It can contain job names, prices and notes.</p>'+
       '<div class="wu-counts"></div><button class="btn wu-save" type="button">Download backup</button>'+
       '<p>Printer credentials, network settings, connection history and live temperature charts stay on this device. A sample backup works only in the sample room.</p>'+
+      (ctx.sample?'':'<p>Model files are separate. See Models for library backup instructions.</p>')+
       '<h3>Restore from a file</h3><p>Choose a backup to check its contents before replacing any records. Close other Print Circuit tabs first.</p>'+
+      (ctx.sharedRecords?'<p>Restore changes the browser copy only. Shared production on the host stays in use.</p>':'')+
       '<input aria-label="Choose Workshop backup" type="file" accept=".json,application/json">'+
       '<div class="wu-review"></div><p class="wu-message" role="status"></p></section>';
     const el=s=>root.querySelector(s), review=el('.wu-review'), input=el('input');
@@ -91,14 +97,16 @@
       catch{message('Cannot read local records. Check this browser’s storage.');}
     }
     refresh();
-    el('.wu-save').onclick=()=>{
+    el('.wu-save').onclick=()=>save(read,false);
+    if(ctx.sharedRecords)el('.wu-portable').onclick=()=>save(()=>({...read(),...ctx.sharedRecords}),true);
+    function save(source,portable){
       try{
-        const data=validate({format:'Print Circuit Workshop',version:1,scope:scope(ctx),saved:Date.now(),records:read()},ctx);
+        const data=validate({format:'Print Circuit Workshop',version:1,scope:scope(ctx),saved:Date.now(),records:source()},ctx);
         const file=new Blob([JSON.stringify(data)],{type:'application/json'});
         if(file.size>maxSize)throw Error('The backup exceeds 10 MB.');
         const link=document.createElement('a');
         link.href=URL.createObjectURL(file);
-        link.download='Print-Circuit-'+(ctx.sample?'sample-':'')+'Workshop-'+new Date().toISOString().slice(0,10)+'.json';
+        link.download='Print-Circuit-'+(ctx.sample?'sample-':portable?'portable-':'')+'Workshop-'+new Date().toISOString().slice(0,10)+'.json';
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
         message('Backup download requested. Check your downloads before restoring.');
@@ -123,7 +131,7 @@
           review.replaceChildren();
           input.value='';
           refresh();
-          message('Workshop restored. Open a tab to see the restored records.');
+          message(ctx.sharedRecords?'Browser copy restored. Shared production is unchanged.':'Workshop restored. Open a tab to see the restored records.');
         };
       }catch(error){
         input.value='';

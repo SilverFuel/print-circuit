@@ -1,7 +1,9 @@
 import {AddressBook,Visibility,localIP} from './addresses.mjs';
 import {ConnectionCheck, ConnectionHistory, failure} from './connections.mjs';
 import {discover, subscribe} from './lan.mjs';
-import {Telemetry} from './telemetry.mjs';
+import {pingPrinter} from './ping.mjs';
+import {randomUUID} from 'node:crypto';
+import {Telemetry,printFreshness} from './telemetry.mjs';
 
 export {localIP};
 
@@ -15,7 +17,7 @@ function latestMeter(d,data) {
 }
 
 export class Monitor {
-  constructor(studio,transport={discover,subscribe}) {
+  constructor(studio,transport={discover,subscribe,pingPrinter}) {
     this.studio = studio;
     this.transport=transport;
     this.addresses=new AddressBook(!studio.warning && studio.addressFile,studio.rows);
@@ -133,17 +135,21 @@ export class Monitor {
       }
     }
     const ip=d.manual || d.automatic;
+    if(d.testAddress!==ip)this.clearProbe(d);
     if(!ip) {d.status='searching';return;}
     if(d.previousFailure)d.retries=(d.retries||0)+1;
     // Editing a fixed IP to match a live connection doesn't reconnect it.
     // Keep the source that actually supplied this attempt's address.
     d.connectionSource=d.manual?'fixed':d.source;
     const generation=d.generation;
+    d.printConnection=randomUUID();
     d.telemetry=new Telemetry(d.row.model);
     d.stop=this.transport.subscribe({
       serial:d.row.serial,ip,code:d.row.code,ca:this.studio.ca,
       onReport:(report,retained)=>{
         if(retained || d.generation!==generation || d.status==='disconnected')return;
+        if(d.status==='connected')this.history.networkReport(d,report);
+        if(Object.hasOwn(report?.print??{},'nozzle_diameter'))d.diameterSeen=true;
         if(d.telemetry.ingest(report)){
           d.failures=0;
           this.history.report(d);
@@ -151,11 +157,12 @@ export class Monitor {
       },
       onStatus:(status,reason)=>{
         if(d.generation!==generation)return;
+        const wasConnected=d.status==='connected';
         d.status=status;
         d.reason=reason;
         d.since=Date.now();
-        if(status==='connected'||status==='disconnected')this.history.record(d,status==='connected',ip);
-        if(status==='connected'){d.previousFailure='';d.conflict=false;d.retries=0;}
+        if(status==='connected'||status==='disconnected')this.history.record(d,status==='connected',ip,wasConnected);
+        if(status==='connected'){d.previousFailure='';d.conflict=false;d.retries=0;d.testAddress=ip;}
         if(status==='connected' && !d.manual) {
           // subscribe reports connected only after TLS, login and SUBACK.
           d.pending=null;
@@ -164,6 +171,7 @@ export class Monitor {
         }
         if(status==='disconnected') {
           d.previousFailure=failure(reason);
+          if(/refused|certificat/i.test(reason))this.clearProbe(d);
           if(!d.manual && /certificat/i.test(reason)) {
             if(this.addresses.entries.get(d.row.id)?.ip===ip)this.addresses.forget(d.row.id);
             if(d.studioIP===ip)d.studioIP=undefined;
@@ -171,6 +179,7 @@ export class Monitor {
           }
           let delay=/refused|certificat/i.test(reason)?300000:Math.min(60000,3000*2**Math.min(5,d.failures++));
           if(!d.manual && d.pending) {
+            if(d.testAddress!==d.pending.ip)this.clearProbe(d);
             d.automatic=d.pending.ip;
             d.source=d.pending.source;
             d.announcedName=d.pending.name;
@@ -192,6 +201,7 @@ export class Monitor {
     this.syncDiscovery();
     this.check=null;
     for (const d of this.devices) {
+      this.clearProbe(d);
       this.disconnect(d);
       d.automatic='';
       d.source=d.previousFailure='';
@@ -225,6 +235,7 @@ export class Monitor {
       const changed=d.hidden!==hidden || (d.manual!==manual && !sameConnection);
       Object.assign(d,{alias,manual,hidden,location});
       if(hidden) {
+        this.clearProbe(d);
         this.addresses.forget(d.row.id);
         d.automatic='';
         d.announcedName='';
@@ -257,6 +268,48 @@ export class Monitor {
     }
     this.syncDiscovery();
     return count;
+  }
+
+  clearProbe(d) {
+    d.probe?.abort();
+    d.probe=null;
+    d.testAddress=null;
+    d.packetLoss=null;
+  }
+
+  // An owner check may ping only addresses verified by this running monitor.
+  // Retain eligibility across a transient drop, never across an address change.
+  checkNetwork(now) {
+    if(!this.enabled || !this.transport.pingPrinter || this.networkBatch ||
+        (this.lastBatch!=null && now-this.lastBatch<30000))return;
+    const queue=[];
+    for(const d of this.devices){
+      const ip=d.testAddress;
+      if(d.hidden || !localIP(ip) || ip!==(d.manual||d.automatic))continue;
+      const probe=d.probe=new AbortController();
+      d.packetLoss={status:'pending',at:now};
+      queue.push({d,ip,probe});
+    }
+    if(!queue.length)return;
+    this.lastBatch=now;
+    const worker=async()=>{
+      while(queue.length){
+        const {d,ip,probe}=queue.shift();
+        if(probe.signal.aborted)continue;
+        let result;
+        try {result=await this.transport.pingPrinter(ip,{signal:probe.signal});}
+        catch { /* OS errors and missing utilities are not packet loss. */ }
+        if(probe.signal.aborted || d.probe!==probe)continue;
+        d.probe=null;
+        const at=Date.now();
+        const {sent,received}=result??{};
+        d.packetLoss=Number.isInteger(sent)&&sent>0&&Number.isInteger(received)&&received>=0&&received<=sent
+          ? {status:'complete',at,sent,received}
+          : {status:'unavailable',at};
+      }
+    };
+    this.networkBatch=Promise.all(Array.from({length:Math.min(4,queue.length)},worker))
+      .finally(()=>{this.networkBatch=null;});
   }
 
   diagnostics(fresh,recovered=false,now=Date.now()) {
@@ -304,6 +357,7 @@ export class Monitor {
     else if(this.history.unavailable)add('Printer settings','warning','Connection history is unavailable. Check local storage space and folder permissions.');
     else add('Printer settings',pendingHistory?'fixed':'ok','No printer preferences were changed.');
     const retried=ready && fresh.ca===this.studio.ca?this.retryMissing(rows,now):0;
+    if(ready && same && fresh.ca===this.studio.ca)this.checkNetwork(now);
     if(retried)actions.push('Retried '+retried+' printer connection'+(retried===1?'':'s')+'.');
     const visible=this.devices.filter(d=>!d.hidden);
     const total=visible.length,connected=visible.filter(d=>d.status==='connected').length;
@@ -331,6 +385,27 @@ export class Monitor {
       !this.enabled?'Monitoring is off.':connected+' of '+total+' connected.'+(waiting?' Waiting for fresh readings from '+waiting+'.':''));
     const issue=checks.find(c=>c.status==='warning' && !['Discovery','Printer connections'].includes(c.label));
     return {ok:true,enabled:this.enabled,connected,total,checks,actions,advice:issue?.detail||advice};
+  }
+
+  // Internal evidence only. Never merge this into a dashboard or phone
+  // snapshot. The review service projects its own allowlist of choices.
+  printSnapshot(now=Date.now()) {
+    const enabled=this.enabled && !this.studio.warning && !this.visibility.unreadable && !this.visibility.importFailed;
+    const devices=enabled?this.devices.filter(d=>!d.hidden).map(d=>{
+      const last=d.telemetry?.readingAt;
+      const age=last==null?null:now-last;
+      let connection=d.status;
+      if(connection==='connected')connection=age===null?'waiting':age<0 || age>printFreshness?'stale':'live';
+      const name=this.addresses.printerName(d.alias || d.discoveredName);
+      return {id:d.row.id,model:d.row.model,
+        name:name && !/\b(?:\d{1,3}\.){3}\d{1,3}\b/.test(name)?name:d.row.label,
+        // If a previous connection reported a diameter, reconnecting must
+        // never turn an unverified nozzle into a manual first-time check.
+        ...(d.diameterSeen?{diameter:null}:{}),
+        generation:d.printConnection,connection,age,
+        ...(connection==='live'?d.telemetry.printSnapshot():{state:'unknown',slots:[]})};
+    }):[];
+    return {now,enabled,devices};
   }
 
   snapshot(owner=true,now=Date.now()) {
@@ -365,7 +440,7 @@ export class Monitor {
         id:d.row.id,model:d.row.model,name:d.alias || d.discoveredName || d.row.label,location:d.location,
         connection,age,reason:d.reason||'',
         ...(owner ? {hidden:d.hidden,manual:d.manual,alias:d.alias,original:d.discoveredName || d.row.label}:{}),
-        ...(owner && !d.hidden ? {connectionHistory:this.history.snapshot(d)} : {}),
+        ...(owner && !d.hidden ? {connectionHistory:this.history.snapshot(d),packetLoss:d.packetLoss??null} : {}),
         ...(owner && !d.hidden && !d.manual && d.status==='connected' && localIP(d.automatic)
           ? {foundIP:d.automatic,foundName:d.discoveredName} : {}),
         ...(lastMeter ? {lastMeter:{...lastMeter}} : {}),

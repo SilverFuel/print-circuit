@@ -123,12 +123,12 @@
           <p>Each part includes its own hardware cost. Reopening uses current roll prices and reservations.
           Use one currency throughout. Estimates leave stock unchanged.</p>
           ${buttons(existing?button('delete','Delete project','sp-remove'):'',submit('Save project'))}
-        </form>`,(action,target)=>{
+        </form>`,async(action,target)=>{
           if (action==='single') return costs();
           if (action==='new') return draw();
           if (action==='delete') {
             if (window.confirm('Delete '+p.name+' from saved projects?')) {
-              save('projects',projects.filter(x=>x.id!==p.id),{projects});
+              await save('projects',projects.filter(x=>x.id!==p.id),{projects});
               draw();
             }
             return;
@@ -140,12 +140,12 @@
           if (action==='removePart' && parts.children.length>1) target.closest('fieldset').remove();
           numberParts();
           update();
-        },()=>{
+        },async()=>{
           const next=read();
           if (!valid(next)) throw Error('Give this project and each part a name, then check the values.');
           if (projects.some(x=>x.id!==next.id && x.name.toLowerCase()===next.name.toLowerCase()))
             throw Error('That name is already saved. Choose a new name or open the existing project.');
-          save('projects',[next,...projects.filter(x=>x.id!==next.id)],{projects,rolls,planner});
+          await save('projects',[next,...projects.filter(x=>x.id!==next.id)],{projects,rolls,planner});
           draw(next);
           ctx.message('Project saved.');
         });

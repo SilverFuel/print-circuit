@@ -13,7 +13,7 @@ with sync_playwright() as p:
     page.on('pageerror', lambda err: errors.append(str(err)))
     page.goto(preview)
     page.locator('[data-do=workshop]').tap()
-    for tab, selector in [('plan','.cp-board'),('rolls','.sp-box'),('costs','.sp-box'),
+    for tab, selector in [('plan','.cp-board'),('models','.ml-grid'),('rolls','.sp-box'),('costs','.sp-box'),
                           ('history','.rc-row'),('standings','.rc-board'),('connections','.wu-links'),
                           ('backup','.wu-backup'),('diagnostics','.pc-check'),('service','.rc-fleet')]:
         page.locator('[data-page='+tab+']').tap()
@@ -43,4 +43,4 @@ with sync_playwright() as p:
     assert page.evaluate("()=>Object.keys(localStorage).every(k=>!k.startsWith('pc-shop-'))")
     assert not errors, errors
     b.close()
-    print('All nine Workshop tabs, model guides, sample isolation and paired screen privacy passed.')
+    print('All ten Workshop tabs, model guides, sample isolation and paired screen privacy passed.')

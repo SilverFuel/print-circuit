@@ -4,7 +4,64 @@ import WebKit
 
 let address = URL(string: "http://127.0.0.1:49731/")!
 let steps = [
-    ("first-run screen", "document.title === 'Print Circuit' && firstRun() && click('#fleet [data-do=preview]')"),
+    ("first-run screen", "document.title === 'Print Circuit' && firstRun() && click('[data-do=workshop]')"),
+    ("owner library", "click('[data-page=models]')"),
+    ("isolated library setup", "document.querySelector('.ml-check')?.textContent === 'Create library' && click('.ml-check')"),
+    ("temporary storage check", "document.querySelector('.ml-result')?.textContent.includes('Storage check passed')"),
+    ("choose synthetic part", """
+        (() => {
+          const field=document.querySelector('.ml-input');
+          if(!field)return false;
+          const files=new DataTransfer();
+          files.items.add(new File(['v 0 0 0\\nv 15 0 0\\nv 0 20 0\\nf 1 2 3\\n'],'triangle.obj'));
+          field.files=files.files;
+          field.dispatchEvent(new Event('change',{bubbles:true}));
+          return true;
+        })()
+        """),
+    ("confirm local import", "click('.ml-form [type=submit]')"),
+    ("3D preview", """
+        (() => {
+          const canvas=document.querySelector('.mv-window canvas');
+          if (!canvas || !document.querySelector('.ml-spec')?.textContent.includes('15 × 20 × 0 mm')
+            || document.querySelector('.mv-scale')?.textContent !== '100%') return false;
+          const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+          return pixels.some((v,i)=>i%4===3 && v>0) && click('[data-ml=back]');
+        })()
+        """),
+    ("stored thumbnail", "document.querySelector('.ml-card canvas[data-ready=true]') && click('[data-ml=jobs]')"),
+    ("private slicing queue", """
+        document.querySelector('.sl-empty')?.textContent.includes('No slices yet')
+          && typeof window.CircuitSliceViewer?.mount === 'function'
+          && typeof window.CircuitPrintReview?.mount === 'function'
+          && typeof window.CircuitProduction?.mount === 'function'
+          && typeof window.CircuitProductionInsights?.mount === 'function'
+          && click('[data-sl=back]')
+        """),
+    ("production from the library", "document.querySelector('.ml-card canvas[data-ready=true]') && click('[data-ml=production]')"),
+    ("optional Workshop comparison", "document.querySelector('.pd-setup') && click('[data-pd=compare]')"),
+    ("explicit production setup", """
+        document.querySelectorAll('.pd-counts>div').length === 7
+          && click('[data-flow=enable] [name=confirmed]')
+          && click('[data-flow=enable] [type=submit]')
+        """),
+    ("empty production schedule", """
+        document.querySelector('.pd-empty')?.textContent.includes('No runs scheduled')
+          && click('[data-pd=insights]')
+        """),
+    ("no implied inspection", """
+        document.querySelector('.pci-empty')?.textContent.includes('No confirmed runs yet')
+          && click('[data-pd=back]')
+        """),
+    ("return to models", "document.querySelector('.ml-card canvas[data-ready=true]') && click('#modal [data-do=close]')"),
+    ("private access panel", "firstRun() && click('#fleet [data-do=remote]')"),
+    ("mobile access off by default", """
+        document.querySelector('#privateAccess h3')?.textContent === 'Phone access is off'
+          && document.querySelector('[data-private=inspect]')
+          && typeof window.CircuitAccessQR?.svg === 'function'
+          && click('#modal [data-do=close]')
+        """),
+    ("open sample", "firstRun() && click('#fleet [data-do=preview]')"),
     ("11 sample printers", "document.querySelectorAll('#fleet .card').length === 11 && click('[data-do=real]')"),
     ("return to setup", "firstRun() && click('#fleet [data-do=recheck]')"),
     ("missing printers notice", "document.querySelector('#toast:not([hidden])')?.textContent.includes('No saved printers')")

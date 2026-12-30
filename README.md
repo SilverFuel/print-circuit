@@ -16,7 +16,7 @@ Node.js is included on Mac and Windows. The dashboard opens in your default brow
 
 **First launch** — This build has a local signature only. It has no Apple Developer ID or notarization, so macOS may block it. If you trust the source, verified the download and macOS says it can't verify the developer, try opening the app once. Then go to **System Settings → Privacy & Security → Open Anyway** and confirm. Stop if macOS reports damage or malware. See [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445).
 
-Click the Dock icon to open the board again. Choose **Quit Print Circuit** from the Dock to stop the app and disconnect shared screens.
+Click the Dock icon to open the board again. Choose **Quit Print Circuit** from the Dock to stop the app, disconnect shared screens and end private phone access.
 
 ### Windows · 64-bit
 
@@ -65,27 +65,82 @@ Try the sample to see the difference. **Luna** is paused, **Neptune** has a bloc
 
 ## Open the Workshop
 
-Select **Workshop** on your computer. You can try all nine tabs with sample data first. Other screens only get the dashboard.
+Select **Workshop** on your computer. You can try all ten tools with sample data first. On a small screen, the bottom bar puts Plan, Models, Filament and Costs within reach. Select **More** for the other six tools. Paired displays still get only the dashboard.
 
 | Tool | What you can do |
 | --- | --- |
-| Plan | Choose a sliced file, set quantities and a deadline, reserve a roll and see what fits. Review previous setups, collect parts and record outcomes. |
+| Plan | Choose a sliced file, set quantities and a deadline, reserve a roll and see what fits. **Open production** links verified library slices to the shared schedule. |
+| Models | Import, organize and restore designs. Save slicing profiles, run Bambu Studio locally and inspect the exported layers. The sample library stays separate. |
 | Filament | Add rolls or import Spoolman JSON. Link a roll to a slot or a reported RFID tag. Weigh it, check reservations or print a QR label. Scan or paste the short code into Find rolls in the same inventory. |
 | Costs | Price a single job or save a multi-part project with quantities, hardware, labor, machine time and electricity. Projects recheck shortages and prices when opened. Missing or mixed-currency roll prices leave the total pending. |
-| History | Export observed prints to CSV. Keep a print passport with the setup and result. Record what failed and mark a fix confirmed when it works. |
+| History | Export observed prints to CSV. Keep a print passport, revisit a production run and mark a fix confirmed when it works. |
 | Leaderboard | Compare success rates and time online. Select a printer to see which jobs failed, when and why. Export results to CSV. Only runs tracked through a finish or failure count toward the score. |
 | Service | Check the meter and its date, schedule and log maintenance, or record calibrations by printer, nozzle and roll. |
 | Connections | Expand a printer for recent connections, retries, reports and confirmed address changes. A discovery reply alone cannot confirm a move. |
-| Backup | Download local Workshop records or review and restore a backup in another browser. |
+| Backup | Protect browser records, download a portable copy or find the folder for a complete production backup. |
 | Diagnostics | Run one check, see what was fixed and review anything that still needs you. |
+
+### Build your model library
+
+1. Open **Workshop → Models** on the computer running Print Circuit. You can do this before connecting a printer. Choose **Create library** once. In the sample room you can explore eight fictional designs without opening the real library.
+2. Choose **Import** or drop up to 50 files onto the library. Review the selection, enter an optional folder such as `Tools/Jigs`, then confirm. Each file can be up to 64 MiB. If an identical original already exists, the result links to its saved version.
+3. Open a card. Drag to orbit, pinch or scroll to zoom, and use two fingers or Shift-drag to pan. Choose a view angle, fit the model or expand the preview. If the file includes several supported plates, pick one to inspect its paths and any estimates recorded by the slicer.
+4. Use **Edit** to rename a model or add tags, a category, a folder, design notes and a preferred setup. Use the star for favorites. **Select → Organize** applies one change across a selection. Search includes previous filenames and version notes. Filter by folder, category, tag or file type.
+5. Choose **New version** to keep a changed file with the same model. Select an earlier entry in **Version history** to preview or download its exact original. **Restore as new version** adds a copy to the history. **Archive model** moves all versions out of the active library. **Unarchive** brings them back.
+
+Supported formats are STL, 3MF, STEP or STP, OBJ, G-code and G-code.3MF. STL and OBJ previews assume millimeters. **STEP previews are approximate** and may show only edges or reference points for complex parts. G-code previews are approximate paths. They never execute a machine instruction. Review the source in your CAD program or slicer before relying on dimensions or estimates.
+
+### Slice a model locally
+
+Use a build that includes [Phase 3](docs/phase-3.md) on the computer with Bambu Studio installed. The public release links may point to an earlier build. Leave the computer awake with a signed-in desktop session.
+
+1. In the local owner dashboard, open **Workshop → Models** and select a version of an STL, OBJ or unsliced mesh 3MF. Choose **Prepare slice**. For STEP or an already sliced file, add a mesh exported from CAD as a new version.
+2. Choose an installed printer preset, nozzle, filament, build plate and process. Set layer height, infill, walls, supports, rotation, scale and copies. Use **Save** beside **Saved profile** to reuse the setup. The preset selects a machine type for slicing. It never connects to a device.
+3. Choose **Start slicing**. You can close the browser while the queue runs. Keep Print Circuit open. Return to **Models → Slices** for progress, cancellation, profiles and completed results.
+4. Open a completed slice. Move the layer slider or enter a layer number. Choose **Single layer** or **Cumulative**. Check the warnings, time and filament estimates. Download **G-code.3MF** or **G-code** for local review. Verify the export in Studio before use.
+
+Each job produces one plate with a single filament. Studio gets a new mesh and factory presets. Colors and embedded project settings are excluded. H2C exports can carry tool-selection warnings. The sample room never opens Studio or the real queue.
+
+### Review a plate for printing
+
+In a [Phase 5 build](docs/phase-5.md), open **Workshop → Models → Slices** or **Slices** on your enrolled phone. A gold checkered **Completed** badge means slicing finished. When the previous slice is comparable, the result also shows the difference in estimated time and filament.
+
+1. Choose **Review for print**. Pick the actual printer and AMS slot. The host checks the plate, nozzle, status, alerts and roll. Verify the physical setup and read each confirmation. **Approve handoff** authorizes one file action.
+2. On the host, open the same result and select **Review handoff** within five minutes. Choose **Open in Bambu Studio** on a supported Mac or **Download approved plate**. Recheck the actual device and AMS mapping in Studio. **Only you can start the print in Studio.**
+3. If a transfer is interrupted, check Studio, downloads and the printer queue before [releasing the duplicate hold](docs/phase-5.md#duplicate-prevention-and-recovery). There is no automatic retry.
+
+The reviewed path requires a compatible single-material P1S slice and fresh reports from a standard AMS. H2C, unresolved tools and warning cases stay on manual export. Ordinary G-code and G-code.3MF downloads carry no approval or duplicate protection. Print Circuit stays listen-only.
+
+### Plan and inspect production
+
+Use a [Phase 6 build](docs/phase-6.md) on the computer with your models. Sharing production is optional. The sample room and paired displays cannot access your records.
+
+1. In the owner browser with your existing Workshop, save a **Backup** and create the model library if needed. Open **Workshop → Plan → Open production → Review browser records**. Check the counts and rolls. **Enable shared production** copies orders, rolls, passports, calibrations, projects and rate presets to this host. It preserves the original browser copy.
+2. Open a completed slice and choose **Plan production**. Pick the matching roll and printer, check the prep and turnaround times, add a material allowance, then review the price and reserve. An enrolled phone can do this under **Slices**. A reservation holds stock and time. It never starts a printer.
+3. For a single-material P1S plate, [review the handoff](#review-a-plate-for-printing) for this run and confirm the print in Studio. **H2C stays manual in Studio.** Choose **Record start** only after checking the physical printer.
+4. After cooling and unloading, enter accepted and rejected quantities, actual grams and minutes. Explain any rejects. **Save inspection** deducts usage once, releases the hold and adds a passport. A completion report alone never credits parts.
+5. Open **Production → Insights** to compare yield, waste, time and costs. Reconcile the handoff on the host before repeating. A partial result offers a new slice for the rejected quantity. Every P1S repeat needs fresh approval.
+
+### Protect your models
+
+Open **Storage and backup → Check storage** to test a temporary write and read. The test leaves no sample file. It checks the storage path without validating every design. Another local browser on this computer can see the same saved library.
+
+The library lives in `models.local` inside the [Print Circuit data folder](#where-are-the-addresses-saved). It includes original models, saved profiles, completed slices, any outstanding handoffs and, after opt-in, the shared Workshop and production history. Reconcile outstanding handoffs and close their Studio documents before backup or restore. Keep the entire `handoffs` folder with the library. Storage totals cover only the original files. **Workshop → Backup** still protects this browser’s records separately. To back up the library, quit Print Circuit and copy the whole `models.local` folder to private storage. For a restore, keep a separate copy of the current folder, put the saved folder back while the app is stopped, then reopen Models and check the totals.
+
+Files chosen in Plan stay separate. Models is available on the local owner dashboard and, if you opt in, on your [private phone app](#use-print-circuit-on-your-phone). Shared displays have no library access. Print submission remains disabled. See the [model library guide](docs/phase-2.md) for file limits, recovery, version behavior and privacy, and the [Phase 1 notes](docs/phase-1.md) for the original architecture and feasibility checks.
 
 ### Check Print Circuit
 
 1. On the computer running Print Circuit, choose **Diagnostics** from Workshop, Settings or the first printer setup screen.
 2. Select **Run check**. Print Circuit checks the browser, saved Workshop records, spool calculations, local service, Studio files, stored addresses, discovery and connections. You can leave Bambu Studio open.
 3. Read the summary. **Fixed** means a check recovered. Leave the panel open while printers reconnect and it will confirm when the whole group is back. For other issues, follow the first highlighted step and choose **Run again**.
+4. Check **Printer network** for each printer’s latest Wi-Fi signal, packet loss and disconnects. Select a printer for the last 16 connection events, newest first. Failed attempts and older events that cannot be classified don’t count as disconnects. A drop can show the last Wi-Fi reading from that connection if it arrived within 90 seconds.
 
-The browser (front end) draws the dashboard and keeps Workshop records. The local service (back end) reads Studio’s printer list and listens for printer reports. The browser can work while the service is offline, and a printer can connect before its first full reading arrives.
+Signal strength comes from normal printer reports. A value closer to zero is stronger. **Last** marks an older reading or a previous connection. Wired printers and printers without a reading have no signal score.
+
+Only **Run check** starts a packet test. It sends five ordinary pings to each visible printer whose address this session has verified, up to four printers at once. Tests run at most once every 30 seconds while monitoring is on. Results show the time of the test and stay in memory. A printer can ignore pings and still report normally. Compare repeated loss with disconnect times and your router’s log. The network details stay on the owner dashboard.
+
+The browser draws the dashboard and keeps local records. The host reads Studio’s printer list, listens for printer reports and stores shared production after opt-in. Shared edits require the running host. A printer can connect before its first full reading arrives.
 
 The check can reload missing Workshop tools, pick up newly available Studio files, retry pending address or connection-history saves, and retry interrupted connections. It leaves monitoring off if you stopped it. It never resets Workshop data, changes network settings or sends print commands. In the sample room, the browser checks run for real and the service, printers and repairs are examples.
 
@@ -101,7 +156,7 @@ The station works without extra hardware. It does not connect directly to a Spoo
 ### Reserve a roll and record usage
 
 1. In **Plan → New order**, choose a single-roll job and enter the weight per copy. An optional G-code or 3MF file can fill in estimates. A 350 g roll with 200 g reserved has 150 g available. For a 180 g job, **Find another roll** offers only matching material with enough free stock. Verify the grade, color and slice yourself. Leave multi-material jobs unassigned and track each roll separately.
-2. Start the job in your slicer. Print Circuit never uploads the file, starts a job or changes printer settings. The planner can match the same file and plate using a local fingerprint for files up to 64 MiB when supported. A name match alone is a hint.
+2. Start the job in your slicer. Plan keeps its selected file in the browser. Print Circuit never starts a print or changes printer settings. The planner can match the same file and plate using a local fingerprint for files up to 64 MiB when supported. A name match alone is a hint.
 3. Record each copy’s result in Plan. Enter actual grams only if known. For a failed 200 g job that used 24 g, enter 24. Leaving usage blank releases the reservation without deducting weight. Weigh the roll later in Filament to correct unknown usage. Reprinting requires stock for a new attempt. Avoid entering the same usage again in Filament.
 
 ### Move or protect Workshop records
@@ -109,6 +164,8 @@ The station works without extra hardware. It does not connect directly to a Spoo
 1. Before you clear site data or change browsers, choose **Backup → Download backup**. Keep the JSON file private. It includes job names, notes and costs. Sample records stay separate.
 2. In the destination browser, close other Print Circuit tabs and download a backup of any existing work. Choose the saved file in **Backup** and check the counts.
 3. Choose **Replace Workshop records** to replace that browser’s records. Printer access codes, addresses, connection history and recent sensor charts are excluded. The original slice files stay on your computer.
+
+After opt-in, **Download portable Workshop copy** includes the latest six shared sections and this browser’s other records. A portable copy omits production runs and their reservations. **Replace Workshop records** still affects only the browser. Use the [complete folder backup](docs/phase-6.md#backup-and-recovery) for shared recovery.
 
 ### Fix a warning
 
@@ -140,6 +197,19 @@ For example, if you last serviced a printer at 300 hours and set a 200-hour inte
 
 Under **Service → Add schedule**, check the guide for your model. Some tasks depend on the calendar, material or a printer prompt. Print Circuit leaves the interval to you when the guide gives no fixed hours. For example, the [H2C manual](https://csm.bblcdn.com/hub/eff78da43720461787dc8bbe5fa0372d.pdf#page=158) lists monthly care for the motion system. The optional 30-day reminder approximates a month.
 
+## Use Print Circuit on your phone
+
+Private access starts **off**. Keep Print Circuit running on the computer with your models and Bambu Studio. Use the same personal Tailscale account on that computer and your phone. Shared screens use a separate pairing process.
+
+1. On the host, choose **Settings → Private access → Check Tailscale**. The first printer setup screen also has a **Private access** button. Check the account, address and free HTTPS port.
+2. Before starting, restrict that TCP port on this host to your account in Tailscale. Check for any broader ACLs or grants. Print Circuit cannot check your policy. Review the [privacy and HTTPS requirements](docs/phase-4.md#before-you-start), confirm the restriction and choose **Start private access**.
+3. With Tailscale connected, scan the address on the host. In Safari on iPhone, use **Share → Add to Home Screen**. In Chrome on Android, use **⋮ → Add to Home screen → Install**. Open the installed app before pairing.
+4. On the host, choose **Create code**. Enter the single-use code on the phone within five minutes. **Remember this device** is optional. Use it only on your personal device.
+
+Open **Models** for the same private originals, versions, favorites, folders and tags. **Slices** shows the host’s profiles, queue and results. You can [review a plate and approve its handoff](#review-a-plate-for-printing) on your phone. Opening, downloading the approved copy and releasing it stay on the host. After setup on the host, **Slices → Production** opens the shared schedule, run history and insights. You can reserve, inspect and plan repeats on the phone. **Fleet** shows read-only printer reports. Automatic observations and display preferences stay in the originating browser.
+
+Closing the browser keeps private access running. In **Private access**, choose **Revoke all** to sign out every device or **Stop private access** to end the route and clear all grants. Quitting the host also ends access. The [phone guide](docs/phase-4.md) covers reconnection, recovery, limits and stopping safely.
+
 ## Put it on a TV or iPad
 
 Sharing starts off. Use a trusted private network because the local HTTP link is unencrypted. Paired screens can see printer names, locations, jobs and status. They can’t control printers or change monitoring settings.
@@ -164,7 +234,7 @@ The app is unsigned. Download it from the [official releases](https://github.com
 
 **How do I update it?**
 
-Stop sharing. On Mac, quit Print Circuit from the Dock. On Windows, close the board and wait a minute for the old copy to finish. Download and open the new file. Use the same computer and browser profile to keep your local records. The runtime and licenses are inside the Mac app or under `%LOCALAPPDATA%\Print Circuit` on Windows.
+Stop private access and screen sharing. Wait for any slices to finish. On Mac, quit Print Circuit from the Dock. On Windows, close all board tabs and wait a minute for the old copy to finish. Download and open the new file. Use the same computer and browser profile to keep your local records. The runtime and licenses are inside the Mac app or under `%LOCALAPPDATA%\Print Circuit` on Windows.
 
 **Do I need LAN Only mode?**
 
@@ -201,7 +271,7 @@ Choose **Copy report** to share the results. It includes models, connection stat
 2. If access is denied on Mac, check [System Settings → Privacy & Security → Local Network](https://support.apple.com/guide/mac-help/mchla4f49138/mac). Allow Print Circuit if listed.
 3. Check that your Wi-Fi lets devices talk to each other. Guest networks can block discovery. Some printers only announce themselves. If those announcements can’t get through and Studio has no saved address, Print Circuit can’t find that printer yet.
 
-**Where are the addresses saved?**
+### Where are the addresses saved?
 
 Print Circuit remembers the last verified automatic address and printer name in `addresses.local.json` under `~/Library/Application Support/Print Circuit` on Mac or `%LOCALAPPDATA%\Print Circuit` on Windows. This file stays on the computer and contains no access codes. Hiding a printer removes its automatic address. Uncheck returned printers under **Settings → Save changes**.
 
@@ -217,7 +287,7 @@ Fixed addresses take priority. Otherwise Print Circuit tries the last address it
 
 **How do I stop monitoring?**
 
-**Settings → Stop** stops searching, stops listening and disconnects shared screens immediately. Without sharing, the launcher closes about a minute after the last local tab closes.
+**Settings → Stop** stops searching, stops listening and disconnects shared screens immediately. Phone access has a separate stop button in **Settings → Private access**. Once both types of sharing are off and slicing has finished, the launcher closes about a minute after the last local tab closes.
 
 <details>
 <summary>Developer setup, checks and project files</summary>
@@ -252,18 +322,30 @@ node --test test/*.test.mjs
 Get-ChildItem test/*.py | ForEach-Object { python -B $_.FullName }
 ```
 
-Node tests run offline. The browser checks use sample data and require Python, Playwright for Python and installed Chrome. GitHub checks Chrome, Edge, Firefox and WebKit on pushes and pull requests. See [browser checks](test/browsers.md) for other targets and what they cover.
+Node tests run offline. The browser checks use sample data and require Python, Playwright for Python and installed Chrome. The Models, slicing and phone tests use isolated Node servers on loopback. The phone, print review and cross-device production tests use OpenSSL for ephemeral certificates, simulated printer reports and isolated owner sessions. These fixtures need no Studio or Tailscale installation. The [optional Studio check](docs/phase-3.md#verification) exercises the actual local slicer. GitHub checks Chrome, Edge, Firefox and WebKit on pushes and pull requests. See [browser checks](test/browsers.md) for other targets and what they cover.
 
 ### Project files
 
 | Path | Purpose |
 | --- | --- |
 | `studio.mjs`, `lan.mjs`, `addresses.mjs` | Studio inventory, discovery, verified connections and remembered addresses |
-| `monitor.mjs`, `connections.mjs`, `telemetry.mjs` | Connection state, local connection checks and printer reports |
-| `server.mjs` | Local dashboard and screen pairing |
+| `monitor.mjs`, `connections.mjs`, `ping.mjs`, `telemetry.mjs` | Connection history, local packet checks and printer reports |
+| `server.mjs` | Local dashboard, screen pairing and host lifetime |
+| `remote-access.mjs`, `tailscale.mjs`, `serve-parent.mjs` | Local owner setup, private HTTPS preflight and foreground process supervision |
+| `mobile-gateway.mjs`, `owner-auth.mjs`, `owner-devices.mjs` | Mobile route selection, sessions, device enrollment and revocation |
+| `public/remote.*`, `public/access-qr.js`, `public/mobile*`, `public/owner-device.js`, `public/model-sync.js` | Host controls, offline QR rendering, installable owner app and cross-device refresh |
+| `models.mjs`, `catalog.mjs`, `model-service.mjs`, `model-worker.mjs` | Private SQLite originals, catalog, owner checks and bounded worker |
+| `model-import.mjs`, `model-geometry.mjs`, `model-3mf.mjs`, `model-step.mjs`, `model-gcode.mjs` | File readers, preview geometry and thumbnail generation |
+| `slice-*.mjs`, `model-queue.mjs` | Local presets, mesh preparation, bounded background workers, Studio subprocess, result checks and private slicing store |
+| `public/slicing.*`, `public/slice-viewer.*` | Profile controls, queue, results and interactive layer inspection |
+| `print-archive.mjs`, `print-checks.mjs`, `print-service.mjs` | Plate verification, compatibility and one-use owner approval |
+| `print-ledger.mjs`, `print-handoff.mjs`, `public/print-review.*` | Duplicate holds, interactive Studio handoff and owner review |
+| `production-*.mjs` | Shared Workshop validation and storage, run transitions, scheduling, stock, cost and approval links |
+| `public/production.*`, `public/production-insights.*` | Booking, inspection, history, repeat runs and analytics on desktop and phone |
+| `public/models.js`, `public/models.css`, `public/model-*.js` | Library UI, search, interactive viewer and isolated sample collection |
 | `public/` | Dashboard in `app.js`, preview in `sample.js`, plus `order.js`, `alerts.js`, `notices.js`, `oled.js` and `motion.js` |
 | `public/` styles | Responsive layout in `style.css`, `board.css` and `motion.css` |
-| Workshop | `public/workshop.js` handles navigation and local storage. Planner, supplies, care and records each have a script and stylesheet. `help.js` and `store.js` hold external links. |
+| Workshop | `public/workshop.js` handles navigation, local storage and the shared owner view. Planner, supplies, care and records each have a script and stylesheet. `help.js` and `store.js` hold external links. |
 | `launcher/`, `test/` | Mac and Windows launchers, build tools and checks |
 
 </details>

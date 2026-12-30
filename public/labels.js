@@ -136,6 +136,6 @@
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   }
-  window.CircuitLabels={code,artwork,print,download};
+  if (typeof window!=='undefined') window.CircuitLabels={code,artwork,print,download};
   if (typeof module!=='undefined') module.exports={code,matrix};
 })();
