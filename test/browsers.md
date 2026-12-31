@@ -2,7 +2,9 @@
 
 Run these commands from the Print Circuit folder. The test opens `public/index.html` in a fresh, headless browser session with Playwright's offline mode enabled. It blocks HTTP requests from the page and fails if the page attempts any. It uses fictional printers and never starts the server, opens a user's browser profile, or contacts a printer.
 
-Playwright clicks through the three board layouts, all six printer filters, a printer's details, next and previous navigation, an alert, notification settings, the screensaver preview, and the main Workshop tools including Models. Search checks cover `done`, changing filters without losing the query, punctuation in a location, and a transposed letter in a printer name. The separate `workshop.py` test opens all ten Workshop tools.
+Playwright clicks through the three board layouts, all seven standard printer filters, a printer's details, next and previous navigation, an alert, notification settings, the screensaver preview, and the main Workshop tools including Models. Search checks cover `done`, changing filters without losing the query, punctuation in a location, and a transposed letter in a printer name. The separate `workshop.py` test opens all ten Workshop tools.
+
+Run `python -B test/printer-status.py chrome firefox webkit` to check six connected printers with missing job details, separate offline and startup counts, current readings, and screen reconnection across all four views. The check uses only sample data and blocks HTTP requests.
 
 ### Models and phone navigation
 
@@ -19,6 +21,12 @@ Run `python -B test/remote.py` for Chrome or `python -B test/remote.py chrome fi
 This test starts a direct host on loopback and a disposable HTTPS proxy that accepts a single fictional name. It creates its own short-lived certificate, library and printer reports. Chromium trusts just the temporary key for worker loading. The other engines use their per-context certificate override only with this private test proxy. No certificate enters a system trust store. No Tailscale process, Studio, account or printer is used.
 
 The test checks host consent, enrollment, remembered-device unlock, the mobile layout, uploads, conflicting edits, profiles, a synthetic slice and layer preview, reconnect, sign-out, revocation and stop. Chrome also verifies the service worker and offline navigation. A browser test cannot verify a physical installation, tailnet policy or a live Serve route. See the [manual checks](../docs/phase-4.md#verify-the-connection) for those.
+
+The same test opens a link from a simulated chat page, then repeats it with the service worker active and with the referring address hidden. The first page must stay a 403 with no scripts, cookies or API calls. Only a deliberate tap on **Open Print Circuit** can open the normal sign-in page. The chat page exists only inside the test browser.
+
+Run `python -B test/reconnect.py chrome firefox webkit` for automatic sign-in. It uses the same isolated HTTPS setup. Chrome also runs with Android phone emulation. Checks cover the two optional pairing choices, a fresh device challenge, expiry, interrupted sign-in and uploads, manual fallback, sign-out, revocation and host restart. No existing device or browser profile is needed.
+
+On a Mac, run `python -B test/restore-access.py chrome firefox webkit` to test the host’s separate restore option. The disposable host quits and reopens with the same local data and a fresh transport. The test covers consent, expired sessions, automatic sign-in with a new challenge and permanent stop. `node --test test/host-restore.test.mjs test/owner-grant-restore.test.mjs` also checks unsafe files, revocation, account changes and occupied ports. The file checks require POSIX permissions.
 
 ### Review and handoff
 

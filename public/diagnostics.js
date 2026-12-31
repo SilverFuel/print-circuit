@@ -78,7 +78,7 @@
       return row(label,'warning','Reopen Print Circuit and try the sample scale in Workshop → Filament.');
     }
   }
-  const online=d=>['live','waiting','stale'].includes(d.connection);
+  const online=window.CircuitStatus.connected;
   function demo(devices){
     const total=devices.length,connected=devices.filter(online).length;
     return {ok:true,enabled:true,total,connected,checks:[
@@ -148,8 +148,7 @@
         const link=ctx.sample?sampleLink(d,sampleAt,checked):d;
         const h=link.connectionHistory||{},events=h.events||[],drops=events.filter(e=>e.drop===true);
         const live=ctx.monitoring&&online(d);
-        const state=!ctx.monitoring?'Monitoring off':live?'Connected':d.connection==='connecting'?'Connecting':
-          d.connection==='disconnected'?'Disconnected':'Waiting for address';
+        const state=ctx.monitoring?window.CircuitStatus.connection(d):'Monitoring off';
         const at=h.wired?h.wiredAt:h.wifiAt;
         const last=!live||at<h.last||now-at>90000||now<at;
         const signal=h.wired?'Wired':Number.isFinite(h.wifiDbm)?h.wifiDbm+' dBm':'No reading';

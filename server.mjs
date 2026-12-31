@@ -8,6 +8,7 @@ import {artworkFile,copyArtwork} from './launcher/artwork.mjs';
 import {modelService} from './model-service.mjs';
 import {installedStudio} from './slice-profiles.mjs';
 import {remoteAccess} from './remote-access.mjs';
+import {ownerRestore} from './owner-restore.mjs';
 import {Monitor,localIP} from './monitor.mjs';
 
 const mime={js:'text/javascript',css:'text/css',html:'text/html',png:'image/png',svg:'image/svg+xml'};
@@ -31,7 +32,7 @@ async function json(req,limit=32768) {
 
 function staticFile(url,res) {
   const path=url==='/' ? '/index.html' : url;
-  if(!/^\/(index\.html|(?:app|access-qr|sample|search|alerts|notices|order|oled|help|store|labels|projects|passports|utilities|reel|model-query|model-sync|model-surface|model-viewer|model-sample)\.js|(?:style|board)\.css|(?:motion|remote|workshop|models|slicing|print-review|production|production-insights|slice-viewer|planner|supplies|station|diagnostics|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
+  if(!/^\/(index\.html|(?:app|access-qr|sample|printer-status|search|alerts|notices|order|oled|help|store|labels|projects|passports|utilities|reel|model-query|model-sync|model-surface|model-viewer|model-sample)\.js|(?:style|board)\.css|(?:motion|remote|workshop|models|slicing|print-review|production|production-insights|slice-viewer|planner|supplies|station|diagnostics|records|care|hotend)\.(?:js|css)|(?:mark|printer)\.svg|images\/[a-zA-Z0-9-]+\.png)$/.test(path)) return send(res,404,{});
   try{
     const file=path.startsWith('/images/') ? artworkFile(path.slice('/images/'.length,-4)) :
       new URL('./public'+path,import.meta.url);
@@ -48,7 +49,7 @@ function listen(server,port,host) {
 }
 
 export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=false,loadStudio=readStudio,
-                          modelDirectory=studioPaths().modelDirectory,slicing={},transport) {
+                          modelDirectory=studioPaths().modelDirectory,slicing={},transport,restoreStore) {
   // The launcher waits for the first owner tab to apply hidden printers
   // before discovery. Other tabs must not replay stale preferences later.
   const models=modelService(modelDirectory,{installation:installedStudio(studioPaths().resources),
@@ -56,22 +57,27 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
   let instance=token();
   let needsPreferences=true;
   let share=null, openingShare=null;
-  let windows=0, shutdownTimer, closing=false;
-  const remote=remoteAccess({transport,listen,onActivity:checkWindows,models,send,json,
+  let windows=0, shutdownTimer, closing=false, shutdown;
+  const remote=remoteAccess({transport,restoreStore,listen,onActivity:checkWindows,models,send,json,
     instance:()=>instance,snapshot:()=>monitor.snapshot(false)});
   function checkWindows() {
     clearTimeout(shutdownTimer);
     if(idleMs && !windows && !share && !closing && !models.busy() && !remote.busy())shutdownTimer=setTimeout(close,idleMs);
   }
-  function close() {
+  function close(graceful=true) {
+    if(closing)return shutdown;
     closing=true;
-    const stopped=Promise.all([remote.close(),models.close()]);
+    shutdown=Promise.all([remote.close(graceful),models.close()]).finally(()=>{
+      // Keep the local port reserved until the retiring host has finished
+      // withdrawing its proxy and writing any single-use restart record.
+      server.close();
+      server.closeAllConnections();
+    });
     clearTimeout(shutdownTimer);
     closeShare();
     monitor.stop();
-    server.close();
     server.closeAllConnections();
-    return stopped;
+    return shutdown;
   }
   function closeShare() {
     openingShare=null;
@@ -114,6 +120,7 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
 
   function handler(owner) {
     return async (req,res)=>{
+      if(closing)return send(res,503,{});
       res.setHeader('Cache-Control','no-store');
       res.setHeader('X-Content-Type-Options','nosniff');
       res.setHeader('Referrer-Policy','no-referrer');
@@ -236,6 +243,7 @@ export function createApp(monitor=new Monitor(readStudio()),idleMs=0,autoStart=f
   server.maxHeadersCount=0;
   return {server,get monitor(){return monitor;},listen:async(port=0)=>{
     const bound=await listen(server,port,'127.0.0.1');
+    void remote.resume();
     if(autoStart && !idleMs)monitor.start();
     checkWindows();
     return bound;
@@ -247,22 +255,29 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     try { copyArtwork(); }
     catch { console.warn('Using the built-in printer picture.'); }
   }
-  const app=createApp(undefined,process.argv.includes('--browser')?60000:0,process.argv.includes('--monitor'));
+  const parent=process.argv.includes('--parent-pipe');
+  const restore=parent && process.platform==='darwin' && process.argv.includes('--private-host') &&
+    process.env.PRINT_CIRCUIT_DATA?ownerRestore(process.env.PRINT_CIRCUIT_DATA):undefined;
+  const app=createApp(undefined,process.argv.includes('--browser')?60000:0,process.argv.includes('--monitor'),
+    undefined,undefined,undefined,undefined,restore);
   const port=49731;
   const address='http://127.0.0.1:'+port;
   try {
     await app.listen(port);
-    if(process.argv.includes('--parent-pipe')){
-      // The Mac launcher keeps stdin open. Stop even if it is force-quit.
-      process.stdin.once('end',()=>app.close());
+    if(parent){
+      // The launcher writes this marker only on an orderly Quit. A
+      // broken pipe, crash or force-quit must leave no restart grant.
+      let marker='';
+      process.stdin.on('data',chunk=>{if(marker.length<=5)marker+=chunk.subarray(0,6).toString();});
+      process.stdin.once('end',()=>app.close(marker==='quit\n'));
       process.stdin.resume();
       process.stdin.unref?.();
       process.stdout.write('READY\n');
     }else{
       console.log('Print Circuit  |  '+address+'\nKeep this window open to monitor printers. Close it to stop.');
     }
-    process.on('SIGINT',()=>app.close());
-    process.on('SIGTERM',()=>app.close());
+    process.on('SIGINT',()=>app.close(false));
+    process.on('SIGTERM',()=>app.close(false));
   } catch(e) {
     console.error(e.code==='EADDRINUSE'?'Print Circuit port already in use. Check '+address:'Unable to open Print Circuit on this computer.');
     process.exitCode=1;

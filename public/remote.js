@@ -1,5 +1,5 @@
-// This panel lives on the direct owner dashboard only. No automatic Serve
-// changes, account lookup, browser storage or external QR service.
+// Only the direct owner dashboard can request a route. Restore is a
+// separate choice for the current review. Never save it in the browser.
 (() => {
   'use strict';
   function open(root,{instance,active,esc,ico}) {
@@ -57,9 +57,18 @@
       create.textContent=r.codeExpires?'Replace code':'Create code';
       q('[data-private=revoke]').disabled=!(r.sessions || r.remembered || r.codeExpires);
     }
+    function resetReview() {
+      q('#ra-consent').checked=false;
+      const restore=q('#ra-restore');
+      if (restore) restore.checked=false;
+      q('[data-private=start]').disabled=true;
+    }
     function draw(r) {
-      if (r.state==='on' && current?.state==='on' && r.origin===current.origin && r.login===current.login) {
+      if (r.state==='on' && current?.state==='on' && r.origin===current.origin && r.login===current.login &&
+          r.restore===current.restore) {
         counts(r);
+        if (r.error) message(r.error,true);
+        else if (current.error) message('');
         current=r;
         return;
       }
@@ -76,16 +85,24 @@
       } else if (r.state==='review') {
         body=status('Ready to review','Confirm who can reach this address before you start.')+facts(r)+
           '<label class="ra-port">HTTPS port<select id="ra-port">'+r.choices.map(port=>
-            '<option'+(port===r.port?' selected':'')+'>'+port+'</option>').join('')+'</select></label>'+
+            '<option'+(port===r.port?' selected':'')+'>'+esc(port)+'</option>').join('')+'</select></label>'+
           '<p>Only unused ports are listed. Existing Serve routes stay in place. Use the same address each time to keep your home-screen app working.</p>'+
-          '<div class="ra-note"><b>Before starting</b><p>In Tailscale, restrict TCP '+r.port+' on this computer to the account above. Check for broader grants and ACLs. Print Circuit cannot verify your tailnet policy.</p>'+
+          '<div class="ra-note"><b>Before starting</b><p>In Tailscale, restrict TCP '+esc(r.port)+' on this computer to the account above. Check for broader grants and ACLs. Print Circuit cannot verify your tailnet policy.</p>'+
           '<p>HTTPS certificate logs may publicly list the device DNS name. Your content stays private.</p>'+
           '<p>Access stays on after you close your browser. Return here to stop it.</p></div>'+
-          '<label class="ra-consent"><input type="checkbox" id="ra-consent"><span>I’ve restricted this port to my Tailscale account.</span></label>'+
+          '<label class="ra-consent"><input type="checkbox" id="ra-consent" autocomplete="off"><span>I’ve restricted this port to my Tailscale account.</span></label>'+
+          (r.restoreAvailable===true?'<div class="ra-restore"><label class="ra-consent">'+
+            '<input type="checkbox" id="ra-restore" autocomplete="off" aria-describedby="ra-restore-help">'+
+            '<span>Restore private access when Print Circuit opens</span></label>'+
+            '<p id="ra-restore-help">Optional. Keep trusted devices for up to 30 days on this computer with the same Tailscale account and address. '+
+            'Anyone using an unlocked trusted device can open your library. Choose Stop private access to forget all devices.</p></div>':'')+
           '<div class="ra-actions">'+button('status','Cancel')+button('start','Start private access','primary')+'</div>';
       } else if (r.state==='on') {
         const qr=window.CircuitAccessQR?.svg(r.origin);
-        body=status('Private access is on','Closing browser tabs keeps access on. Use Stop private access to end it.',true)+
+        const restore=r.restore===true;
+        body=status('Private access is on',restore?
+          'Restore is on. Quitting pauses access until you reopen Print Circuit. Choose Stop private access to turn off restore and forget all devices.':
+          'Closing browser tabs keeps access on. Use Stop private access to end it.',true)+
           '<div class="ra-connect">'+(qr?'<div class="ra-qr">'+qr+'</div>':'')+'<div><h3>Open on your phone</h3>'+
           '<p>'+(qr?'Scan the address or open it':'Open the address')+' with Tailscale connected. Add Print Circuit to your home screen before entering a code.</p>'+
           '<div class="ra-url">'+esc(r.origin)+'</div>'+button('copy','Copy address','link')+'</div></div>'+
@@ -93,18 +110,19 @@
           '<div class="ra-code" role="status"></div></div>'+
           '<details><summary>Access and privacy</summary><p>Owner · '+esc(r.login)+'</p>'+
           '<p>The QR code contains only the address. Codes expire in five minutes. An inactive session ends after 30 minutes.</p>'+
-          '<p>Remembered browsers can sign in for up to 30 days while this app stays open. Keep this computer awake. Quitting ends access and forgets devices.</p></details>'+
+          (restore?'<p>Trusted devices can sign in for up to 30 days. Restarting requires the same Tailscale account and private address. Keep this computer awake.</p>':
+            '<p>Remembered browsers can sign in for up to 30 days while this app stays open. Keep this computer awake. Quitting ends access and forgets devices.</p>')+'</details>'+
           '<div class="ra-actions">'+button('revoke','Revoke all')+button('stop','Stop private access','ra-danger')+'</div>'+
           '<div class="ra-confirm" hidden></div>';
       } else {
-        body=r.state==='guarded'?status('Phone access is blocked','Print Circuit can’t confirm that Tailscale stopped forwarding port '+r.port+'. This listener rejects all requests. Check Serve on this computer.')+
+        body=r.state==='guarded'?status('Phone access is blocked','Print Circuit can’t confirm that Tailscale stopped forwarding port '+esc(r.port)+'. This listener rejects all requests. Check Serve on this computer.')+
           '<div class="ra-actions">'+button('stop','Check again')+'</div>':
           status(r.state==='stopping'?'Stopping access…':'Checking private access…','Keep this computer connected to Tailscale.')+
           (r.state==='checking'?'<div class="ra-actions">'+button('stop','Stop private access')+'</div>':'');
       }
       root.innerHTML=body+'<p class="ra-message" role="status"></p>';
       if (r.state==='on') counts(r);
-      if (r.state==='review') q('[data-private=start]').disabled=true;
+      if (r.state==='review') resetReview();
       if (fresh) dialog.scrollTop=0;
       if (r.error) message(r.error,true);
     }
@@ -112,6 +130,7 @@
       const box=q('.ra-confirm');
       box.hidden=false;
       box.innerHTML='<p>'+(action==='revoke'?'Sign out and forget all devices? The private address will stay on.':
+        current?.restore===true?'Stop private access, turn off restore and forget all devices? Queued slices will continue.':
         'Close the private address, sign out all devices and remove their access? Queued slices will continue.')+'</p>'+
         '<div class="ra-actions">'+button('dismiss','Cancel')+button('yes-'+action,action==='revoke'?'Revoke all access':'Stop and forget','ra-danger')+'</div>';
       box.querySelector('button').focus();
@@ -181,7 +200,10 @@
     }
     root.addEventListener('change',event=>{
       if (event.target.id==='ra-consent') q('[data-private=start]').disabled=!event.target.checked;
-      if (event.target.id==='ra-port') run('inspect',{port:Number(event.target.value)});
+      if (event.target.id==='ra-port') {
+        resetReview();
+        run('inspect',{port:Number(event.target.value)});
+      }
     });
     root.addEventListener('click',async event=>{
       const action=event.target.closest('button')?.dataset.private;
@@ -196,7 +218,10 @@
           message('Address selected. Copy it with your keyboard.');
         }
       } else if (action==='start') {
-        if (q('#ra-consent').checked) run('start',{ticket:current.ticket,restricted:true});
+        if (current?.state!=='review' || !q('#ra-consent').checked || Number(q('#ra-port').value)!==current.port) return;
+        const options={ticket:current.ticket,restricted:true};
+        if (current.restoreAvailable===true && q('#ra-restore')?.checked) options.restore=true;
+        run('start',options);
       } else if (action==='stop' && !q('.ra-confirm')) run('stop');
       else if (['stop','revoke'].includes(action)) confirm(action);
       else if (action==='dismiss') q('.ra-confirm').hidden=true;

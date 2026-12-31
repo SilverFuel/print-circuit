@@ -1,6 +1,6 @@
 import {createPublicKey,randomBytes,verify} from 'node:crypto';
 
-const minute=60_000,trustLife=30*24*60*minute;
+const minute=60_000,trustLife=30*24*60*minute,maxDevices=8;
 const result=(status,body={})=>({status,body});
 const fields=(data,...names)=>data && typeof data==='object' && !Array.isArray(data) &&
   Object.keys(data).length===names.length && names.every(name=>Object.hasOwn(data,name) && typeof data[name]==='string');
@@ -8,7 +8,7 @@ const fields=(data,...names)=>data && typeof data==='object' && !Array.isArray(d
 function publicKey(encoded) {
   // WebCrypto exports an uncompressed P-256 SPKI. Require its complete
   // canonical encoding, including the named curve, before storing a key.
-  if (!/^[A-Za-z0-9_-]{122}$/.test(encoded)) return null;
+  if (typeof encoded!=='string' || !/^[A-Za-z0-9_-]{122}$/.test(encoded)) return null;
   try {
     const key=createPublicKey({key:Buffer.from(encoded,'base64url'),format:'der',type:'spki'});
     if (key.asymmetricKeyType==='ec' && key.asymmetricKeyDetails.namedCurve==='prime256v1' &&
@@ -27,10 +27,35 @@ function proof(key,challenge,signature) {
   } catch { return false; }
 }
 
-// One registry per owner listener. No private keys or trusted-device records
-// are written to the host's disk. Restart and local revocation forget all.
-export function createDeviceTrust({origin,auth}) {
-  const devices=new Map();
+const deviceRecord=(key,expires)=>({key,expires,issued:[],failures:[],pending:null});
+
+// Validate the entire saved set, including expired entries, before the
+// listener can accept it. The host separately matches the owner and route.
+function restore(grants) {
+  const invalid=()=>{throw Error('Invalid saved device access.');};
+  if (!Array.isArray(grants) || grants.length>maxDevices || Reflect.ownKeys(grants).length!==grants.length+1)
+    invalid();
+  const devices=new Map(),keys=new Set(),now=Date.now();
+  for (const item of grants) {
+    if (!item || Object.getPrototypeOf(item)!==Object.prototype || Reflect.ownKeys(item).length!==3 ||
+        !['id','publicKey','expires'].every(name=>Object.hasOwn(item,name))) invalid();
+    const {id,publicKey:encoded,expires}=item;
+    if (typeof id!=='string' || !/^[A-Za-z0-9_-]{22}$/.test(id) || Buffer.from(id,'base64url').toString('base64url')!==id ||
+        !Number.isSafeInteger(expires) || expires<=0 || expires>now+trustLife || devices.has(id) || keys.has(encoded))
+      invalid();
+    const key=publicKey(encoded);
+    if (!key) invalid();
+    keys.add(encoded);
+    devices.set(id,deviceRecord(key,expires));
+  }
+  for (const [id,device] of devices) if (now>=device.expires) devices.delete(id);
+  return devices;
+}
+
+// One registry per owner listener. Restore only the public registration.
+// Every session, code and outstanding challenge dies with the old listener.
+export function createDeviceTrust({origin,auth,grants=[]}) {
+  const devices=restore(grants);
 
   function count() {
     const now=Date.now();
@@ -38,17 +63,24 @@ export function createDeviceTrust({origin,auth}) {
     return devices.size;
   }
 
+  function registrations() {
+    count();
+    return Array.from(devices,([id,{key,expires}])=>({
+      id,publicKey:key.export({format:'der',type:'spki'}).toString('base64url'),expires
+    }));
+  }
+
   function remember(req,data) {
     if (!auth.session(req)) return result(401);
     if (!fields(data,'publicKey')) return result(400);
     const key=publicKey(data.publicKey);
     if (!key) return result(400);
-    const full=count()>=8 || [...devices.values()].some(device=>device.key.equals(key));
+    const full=count()>=maxDevices || [...devices.values()].some(device=>device.key.equals(key));
     const id=full?null:randomBytes(16).toString('base64url');
     if (!auth.bindDevice(req,data.publicKey,id)) return result(403);
     if (full) return result(409);
     const expires=Date.now()+trustLife;
-    devices.set(id,{key,expires,issued:[],failures:[],pending:null});
+    devices.set(id,deviceRecord(key,expires));
     return result(200,{id,expires});
   }
 
@@ -104,5 +136,5 @@ export function createDeviceTrust({origin,auth}) {
     auth.revoke();
   }
 
-  return {handle,count,revoke,logout:(req,res)=>auth.logout(req,res,id=>devices.delete(id))};
+  return {handle,count,grants:registrations,revoke,logout:(req,res)=>auth.logout(req,res,id=>devices.delete(id))};
 }

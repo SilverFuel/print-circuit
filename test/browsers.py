@@ -95,7 +95,7 @@ def dashboard(page):
         expect(page.locator('#projectSupport a[rel~=sponsored]')).to_have_count(0 if view=='wall' else 1)
 
     for tab, count in [('printing', 5), ('attention', 2), ('finished', 2),
-                       ('idle', 1), ('other', 1), ('all', 11)]:
+                       ('idle', 1), ('unknown', 0), ('offline', 1), ('all', 11)]:
         button = page.locator(f'[data-filter={tab}]')
         button.click()
         expect(button).to_have_attribute('aria-pressed', 'true')

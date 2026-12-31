@@ -29,6 +29,7 @@
 
   let session, view, expiry, heartbeat, fleetTimer, installPrompt, lastActive;
   let remembered=false, disconnected=false, section, validating=false, generation=0, screen=0;
+  let pendingLaunch=false, launching=false, autoReconnect=false;
   const standalone=()=>matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const valid=s=>typeof s?.csrf==='string' && s.csrf.length>0 && typeof s.instance==='string' &&
     s.instance.length>0 && Number.isSafeInteger(s.expires) && s.expires>Date.now();
@@ -36,7 +37,7 @@
   const visible=()=>connected() && !workspace.hidden && !document.hidden;
 
   // The cookie by itself must never unlock the workspace. Only a successful
-  // enrollment or an explicit device sign-in supplies the in-memory proof.
+  // enrollment or a fresh signed challenge supplies the in-memory proof.
   async function request(path,data,proof=session?.csrf) {
     const headers={'X-Printroom':'1'};
     if (path!=='enroll') {
@@ -87,6 +88,7 @@
   function reset() {
     generation++;
     session=null;
+    pendingLaunch=launching=autoReconnect=false;
     disconnected=validating=remembered=false;
     clearTimeout(expiry);
     clearTimeout(heartbeat);
@@ -100,6 +102,7 @@
     // Preserve an unfinished form only in this locked page until the same
     // session is verified. A connection change never submits or retries it.
     disconnected=true;
+    pendingLaunch=launching=false;
     generation++;
     validating=false;
     clearTimeout(heartbeat);
@@ -130,6 +133,7 @@
     }
   }
   function denied(status) {
+    if (autoReconnect) device.pause().catch(()=>{});
     signIn(status===403?'Check that you’re using the owner’s Tailscale account. Sign in again to continue.':
       'Your session ended. Sign in again to continue.');
   }
@@ -137,23 +141,35 @@
     if ([401,403,409].includes(error.status)) denied(error.status);
     else unavailable();
   }
-  async function signIn(message='') {
+  // Only a new, visible document can spend this one chance. Focus, an
+  // expired session, network recovery and history restores never get one.
+  function launch() {
+    if (!pendingLaunch || document.hidden || document.prerendering) return;
+    const type=performance.getEntriesByType('navigation')[0]?.type;
+    signIn('',type==='navigate' || type==='reload');
+  }
+  async function signIn(message='',fresh=false) {
     reset();
     if (navigator.onLine===false) return unavailable();
+    launching=fresh;
     wait('Checking access…');
     const ticket=generation;
     let canRemember=false, known=false;
     try {
       canRemember=!!device?.available();
-      if (canRemember) known=await device.known();
+      if (canRemember) known=await device.registration();
     } catch { canRemember=false; }
     if (ticket!==generation) return;
+    if (fresh && known==='automatic' && !document.hidden) return enroll(null,true,true);
+    launching=false;
     const register='<p>On your computer, open <strong>Settings → Private access → Create code</strong> in Print Circuit. Codes last 5 minutes.</p>'+
       '<form id="enroll" autocomplete="off"><label for="code">One-time code</label>'+
       '<input id="code" type="text" inputmode="text" maxlength="32" required autocomplete="off" autocapitalize="characters" '+
       'autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="XXXX-XXXX-XXXX">'+
-      (canRemember?'<label class="remember"><input type="checkbox" id="remember"><span>Remember this device'+
-        '<small>Use this browser to sign in again for 30 days while the host stays open. Only on a device you trust.</small></span></label>':'')+
+      (canRemember?'<label class="remember"><input type="checkbox" id="remember" aria-controls="reconnectChoice"><span>Remember this device'+
+        '<small>Sign in without a code for up to 30 days while Print Circuit stays open on your computer.</small></span></label>'+
+        '<label class="remember" id="reconnectChoice" hidden><input type="checkbox" id="autoReconnect" disabled><span>Reconnect automatically'+
+        '<small>Sign in when you open the app. Anyone who can use this browser could open your library. Only use this on your own device.</small></span></label>':'')+
       '<button class="btn primary" type="submit">Connect device'+icon('right')+'</button></form>';
     lock('<div class="symbol">'+icon(known?'account':'key',29)+'</div><h2>'+(known?'Welcome back':'Connect this device')+'</h2>'+
       (message?'<p class="feedback" role="status">'+esc(message)+'</p>':'')+
@@ -167,6 +183,14 @@
       if (message) gate.focus({preventScroll:true});
       return;
     }
+    if (canRemember) {
+      const remember=$('remember'), automatic=$('autoReconnect');
+      remember.checked=automatic.checked=false;
+      remember.onchange=()=>{
+        $('reconnectChoice').hidden=automatic.disabled=!remember.checked;
+        if (!remember.checked) automatic.checked=false;
+      };
+    }
     $('enroll').onsubmit=event=>{
       event.preventDefault();
       const field=$('code'), code=field.value.replace(/[\s-]/g,'').toUpperCase();
@@ -177,29 +201,36 @@
       }
       const remember=$('remember')?.checked;
       field.value='';
-      enroll(code,remember);
+      enroll(code,remember,remember && $('autoReconnect').checked);
     };
     $('code').oninput=()=>$('code').setCustomValidity('');
     if (message) gate.focus({preventScroll:true});
   }
-  async function enroll(code,remember) {
+  async function enroll(code,remember,automatic=false) {
     const ticket=generation;
-    wait('Signing in…');
+    const active=()=>ticket===generation && (!automatic || !document.hidden && navigator.onLine!==false);
+    wait(automatic && !code?'Reconnecting…':'Signing in…');
     try {
       let publicKey;
       if (code && remember) {
         try { publicKey=await device.prepare(); } catch { /* Still allow this session. */ }
         if (ticket!==generation) return;
       }
-      const result=code?await request('enroll',{code,publicKey:publicKey||undefined}):await device.unlock();
+      const result=code?await request('enroll',{code,publicKey:publicKey||undefined}):await device.unlock({automatic,active});
       if (ticket!==generation) return;
       if (!valid(result)) throw Error();
-      let saved=!code;
+      let saved=!code, enabled=false;
       if (publicKey) {
-        try { saved=await device.remember(result.csrf); } catch { saved=false; }
+        try { saved=await device.remember(result.csrf,automatic); } catch { saved=false; }
+        enabled=saved && automatic;
+      } else if (!code) {
+        enabled=await device.pause(false,()=>active() && valid(result)).catch(()=>false);
       }
       if (ticket!==generation) return;
+      if (!valid(result)) return denied(401);
+      launching=false;
       remembered=saved;
+      autoReconnect=enabled;
       if (remember && !saved) {
         $('notice').textContent='Signed in for this session. This browser couldn’t remember your device.';
         $('notice').hidden=false;
@@ -213,7 +244,9 @@
       if (ticket!==generation) return;
       if (error.status===429) return signIn('Too many attempts. Wait a few minutes, then try again.');
       if (error.status===403) return denied(403);
-      if (!code) return signIn('Couldn’t sign in. Check Tailscale or create a new code on your computer.');
+      if (!code && error.status===401) return denied(401);
+      if (!code && error.status===410) return signIn('This device needs a new code from your computer.');
+      if (!code) return signIn('Couldn’t sign in. Check Tailscale and try signing in again.');
       if (error.status===401 || error.status===400)
         return signIn('That code is incorrect or expired. Check the code or create a new one.');
       unavailable();
@@ -222,10 +255,14 @@
   async function signOut() {
     const {csrf}=session,linked=remembered;
     reset();
+    const ticket=generation;
     wait('Signing out…');
-    let forgotten=true, ended=false;
-    try { ended=(await request('logout',{},csrf)).ok===true; } catch { /* Verify before confirming. */ }
-    if (linked) try { await device.forget(); } catch { forgotten=false; }
+    // Remove the local key even if the host is slow or unreachable.
+    const [forgotten,ended]=await Promise.all([
+      linked?device.forget().then(()=>true,()=>false):true,
+      request('logout',{},csrf).then(result=>result?.ok===true,()=>false)
+    ]);
+    if (ticket!==generation) return;
     signIn(!ended || !forgotten?'Couldn’t confirm sign-out. Revoke all devices in Private access on your computer.':'Signed out.');
   }
 
@@ -276,6 +313,8 @@
   addEventListener('pagehide',()=>{reset();wait('Access locked');});
   addEventListener('focus',()=>verify());
   document.addEventListener('visibilitychange',()=>{
+    if (pendingLaunch) return launch();
+    if (launching && document.hidden) return signIn();
     if (!session) return;
     if (disconnected) return reconnect();
     if (document.hidden) {
@@ -284,36 +323,31 @@
     } else verify();
   });
 
-  const states={
-    printing:'Printing',preparing:'Preparing',paused:'Paused',failed:'Failed',idle:'Idle',finished:'Finished',
-    waiting:'Waiting',searching:'Searching',connecting:'Connecting',stale:'Stale',unseen:'Not found',
-    saved:'Monitoring off',disconnected:'Disconnected',unknown:'Job unknown'
-  };
+  const printerStatus=window.CircuitStatus;
   function duration(minutes) {
     if (minutes<1) return 'Under 1 min';
     const hours=Math.floor(minutes/60);
     return [hours && hours+' h', minutes%60 && minutes%60+' min'].filter(Boolean).join(' ');
   }
   function age(ms) {
-    return !Number.isFinite(ms)?'No report yet':ms<10000?'Just now':
+    return !Number.isFinite(ms)?'No update yet':ms<10000?'Just now':
       ms<60000?Math.floor(ms/1000)+' s ago':duration(Math.floor(ms/60000))+' ago';
   }
   function printer(d) {
     const live=d.connection==='live';
-    const key=live?d.state:d.connection;
-    const status=Object.hasOwn(states,key)?key:'unknown';
+    const status=printerStatus.key(d);
     const job=live && ['printing','preparing','paused','failed','finished'].includes(status);
     const pct=job && Number.isFinite(d.percent)?Math.max(0,Math.min(100,Math.round(d.percent))):null;
     const temp=n=>Number.isFinite(n)?Math.round(n)+'°C':'—';
     const layer=Number.isFinite(d.layer)?'Layer '+d.layer+(Number.isFinite(d.layers)?' / '+d.layers:''):'';
     const time=Number.isFinite(d.minutes)?duration(d.minutes)+' left':'';
-    return '<article class="printer '+status+'"><div class="printer-title"><div><h3>'+esc(d.name||'Printer')+'</h3>'+
-      '<p>'+esc(d.model)+'</p></div><span class="state">'+states[status]+'</span></div>'+
+    return '<article class="printer '+esc(status)+'"><div class="printer-title"><div><h3>'+esc(d.name||'Printer')+'</h3>'+
+      '<p>'+esc(d.model)+'</p></div><span class="state">'+printerStatus.label(status)+'</span></div>'+
       (job?'<div class="progress"><strong>'+(pct===null?'—':pct+'%')+'</strong>'+
         '<div>'+(status==='printing'?'<b>'+time+'</b>':'')+'<span>'+layer+'</span></div></div>'+
         (pct!==null?'<progress max="100" value="'+pct+'" aria-label="Print progress"></progress>':''):'')+
       '<div class="readings">'+(live?'<span>'+icon('nozzle',17)+'Nozzle <b>'+temp(d.nozzle)+'</b></span>'+
-        '<span>'+icon('bed',17)+'Bed <b>'+temp(d.bed)+'</b></span>':'<span>'+icon('clock',16)+'Last report</span>')+
+        '<span>'+icon('bed',17)+'Bed <b>'+temp(d.bed)+'</b></span>':'<span>'+icon('clock',16)+'Last update</span>')+
       '<span>'+age(d.age)+'</span></div></article>';
   }
   async function fleet() {
@@ -323,14 +357,15 @@
       if (page!==screen || ticket!==generation || !visible()) return;
       const {enabled,devices}=snapshot;
       if (typeof enabled!=='boolean' || !Array.isArray(devices)) throw Error();
-      const reporting=devices.filter(d=>d.connection==='live');
-      const printing=reporting.filter(d=>d.state==='printing').length;
+      const connectedCount=devices.filter(printerStatus.connected).length;
+      const count=group=>devices.filter(d=>printerStatus.group(printerStatus.key(d))===group).length;
       const heading='<div class="fleet-title"><h2>Fleet</h2><span>Read-only</span></div>';
       if (!enabled || !devices.length) {
         content.innerHTML=heading+'<div class="empty"><div class="symbol">'+icon('fleet',29)+'</div><h3>'+
           (enabled?'No printers yet':'Monitoring is off')+'</h3><p>Open Print Circuit on your computer to set up monitoring.</p></div>';
       } else {
-        content.innerHTML=heading+'<p class="counts">'+reporting.length+' of '+devices.length+' reporting · '+printing+' printing</p>'+
+        content.innerHTML=heading+'<p class="counts">'+connectedCount+' of '+devices.length+' connected · '+count('printing')+
+          ' printing · '+count('unknown')+' waiting for job details · '+count('offline')+' offline</p>'+
           '<div class="printers">'+devices.map(printer).join('')+'</div>';
       }
       fleetTimer=setTimeout(fleet,3000);
@@ -340,7 +375,8 @@
   }
   function account() {
     content.innerHTML='<section class="account"><h2>Account</h2><div class="access"><h3>'+icon('account',22)+'Owner access</h3>'+
-      '<p>'+(remembered?'You can sign in again on this device for up to 30 days while the host stays open.':
+      '<p>'+(autoReconnect?'This browser reconnects when you open the app. To turn this off, sign out and forget this device.':
+        remembered?'You can sign in again on this device for up to 30 days while the host stays open.':
         'Sign in again after closing or reloading the app.')+'</p>'+
       '<p>Sessions end after 30 minutes of inactivity or 12 hours in total.</p>'+
       '<p>Access expires <strong id="ends">'+esc(expiresAt())+'</strong>.</p>'+
@@ -418,6 +454,8 @@
     addEventListener('pageshow',event=>{if (event.persisted) signIn();});
     if ('serviceWorker' in navigator)
       navigator.serviceWorker.register('/mobile-sw.js',{scope:'/',updateViaCache:'none'}).catch(()=>{});
-    signIn();
+    pendingLaunch=true;
+    document.addEventListener('prerenderingchange',launch,{once:true});
+    launch();
   }
 })();

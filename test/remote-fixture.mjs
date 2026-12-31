@@ -40,7 +40,7 @@ export function transportFixture() {
   return transport;
 }
 
-export function hostFixture(folder,transport,idle=0,options={}) {
+export function hostFixture(folder,transport,idle=0,options={},restoreStore) {
   const room={rows:[],ca:'',warning:'No printers'};
   const monitor=new Monitor(room,{});
   const snapshot=monitor.snapshot.bind(monitor);
@@ -49,7 +49,9 @@ export function hostFixture(folder,transport,idle=0,options={}) {
       layer:16,layers:40,nozzle:{current:219.8},bed:{current:55.1},
       job:'sensitive.gcode',id:'sensitive-serial',address:'sensitive-network',raw:{ams:'sensitive'}},
     {model:'H2C',name:'Delta',connection:'stale',age:230000,state:'printing',percent:75},
+    {model:'P1P',name:'Harbor',connection:'live',age:4000,state:'unknown',nozzle:{current:39},percent:80},
+    {model:'A2L',name:'Meadow',connection:'disconnected',age:45000,state:'finished',percent:100},
     {model:'P1S',name:'Hidden sensitive',hidden:true,connection:'live'}]};
   return createApp(monitor,idle,false,()=>room,join(folder,'models.local'),
-    {installation:fixtureInstallation(folder),run:fixtureRun,...options},transport);
+    {installation:fixtureInstallation(folder),run:fixtureRun,...options},transport,restoreStore);
 }

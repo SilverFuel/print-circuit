@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-const source=readFileSync(new URL('../public/records.js',import.meta.url),'utf8');
+const source=['printer-status.js','records.js'].map(path=>readFileSync(new URL('../public/'+path,import.meta.url),'utf8')).join('\n');
 function bench(){
   const storage=new Map();
   const now=Date.parse('2026-07-02T12:00:00');
@@ -44,6 +44,20 @@ test('active runs deduplicate across tabs and an observed finish is recorded onc
   d.state='printing';tick(1000);poll();
   d.state='idle';tick(1000);poll();
   assert.deepEqual(ctx.read('print-history').map(r=>r.state),['unknown','finished']);
+});
+
+test('job unknown and offline cannot finish a run even at 100 percent or change stored history',()=>{
+  const {ctx,d,poll,tick,api,box,root}=bench();
+  poll();
+  const original=ctx.read('print-history');
+  for(const connection of ['live','waiting','stale','disconnected','unseen']){
+    Object.assign(d,{connection,state:'unknown',percent:100});
+    tick(3000);poll();
+    api.mount(root,ctx,'standings');
+    assert(box.innerHTML.includes(['unseen','disconnected'].includes(connection)?'Offline':'Connected — Job Unknown'));
+    assert.deepEqual(ctx.read('print-history'),original);
+    assert.equal(api.observedHours(d.id,ctx),0);
+  }
 });
 
 test('no printer hours inferred from observations, pauses, stale data or suspended tabs',()=>{

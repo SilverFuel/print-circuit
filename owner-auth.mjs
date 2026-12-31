@@ -33,7 +33,7 @@ function ownerCookie(header='') {
 // https://tailscale.com/docs/features/tailscale-serve#identity-headers
 // Its forwarding headers may corroborate that request, never replace it.
 // A local process can forge these headers, hence the separate app session.
-function acceptsRequest(req,host,origin,login) {
+function trustedRequest(req,host,origin,login) {
   if (req.socket.remoteAddress!=='127.0.0.1' || req.socket.localAddress!=='127.0.0.1' ||
       !['GET','POST'].includes(req.method) || !/^\/(?!\/)[a-zA-Z0-9/_.-]*$/.test(req.url)) return false;
 
@@ -54,14 +54,40 @@ function acceptsRequest(req,host,origin,login) {
     (h['x-forwarded-proto']===undefined || h['x-forwarded-proto']==='https') &&
     (h['x-forwarded-for']===undefined || isIP(h['x-forwarded-for'])!==0) &&
     (h.origin===origin || (req.method==='GET' && h.origin===undefined)) &&
-    (h.referer===undefined || h.referer.startsWith(origin+'/')) &&
-    (h['sec-fetch-site']===undefined || h['sec-fetch-site']==='same-origin' ||
-      (req.method==='GET' && h['sec-fetch-site']==='none')) &&
     ownerCookie(h.cookie)!==null;
 }
 
+function acceptsRequest(req,host,origin,login) {
+  const h=req.headers;
+  return trustedRequest(req,host,origin,login) &&
+    (h.referer===undefined || h.referer.startsWith(origin+'/')) &&
+    (h['sec-fetch-site']===undefined || h['sec-fetch-site']==='same-origin' ||
+      (req.method==='GET' && h['sec-fetch-site']==='none'));
+}
+
+// A denied external link can show static instructions in its 403 response.
+// Never use this predicate to grant a request, load the app or read a session.
+function externalDocument(req,host,origin,login) {
+  const h=req.headers;
+  if (req.method!=='GET' || req.url!=='/' || h.origin!==undefined ||
+      h['sec-fetch-mode']!=='navigate' || h['sec-fetch-dest']!=='document' ||
+      !['cross-site','same-site'].includes(h['sec-fetch-site']) ||
+      (h['sec-fetch-user']!==undefined && h['sec-fetch-user']!=='?1') ||
+      !h.accept?.split(',').some(type=>type.trim()==='text/html') ||
+      !trustedRequest(req,host,origin,login) || ownerCookie(h.cookie)!=='') return false;
+  for (const [name,values] of Object.entries(req.headersDistinct)) {
+    if (/^(?:x-printroom|content-|transfer-encoding$|purpose$|sec-purpose$)/.test(name)) return false;
+    if (/^(?:accept|sec-fetch-mode|sec-fetch-dest|sec-fetch-user)$/.test(name) &&
+        (values.length!==1 || values[0]!==h[name])) return false;
+  }
+  if (h.referer===undefined) return true;
+  const from=URL.parse(h.referer);
+  return !!from && ['https:','http:'].includes(from.protocol) && from.origin!==origin &&
+    !from.username && !from.password && !from.hash;
+}
+
 // One instance per listener and exact login. Only the local owner may issue
-// a code or revoke all phones. Restarting discards all grants and challenges.
+// a code or revoke all phones. Restarting discards all sessions and codes.
 export function createOwnerAuth({origin,login},alive=()=>true) {
   const url=typeof origin==='string' && URL.parse(origin);
   if (!url || url.protocol!=='https:' || url.origin!==origin || url.port==='0' ||
@@ -206,5 +232,6 @@ export function createOwnerAuth({origin,login},alive=()=>true) {
     return true;
   }
 
-  return {accepts,issue,info,enroll,start,session,reviewer,bindDevice,forgetDevice,logout,revoke};
+  return {accepts,externalDocument:req=>externalDocument(req,url.host,origin,login),
+    issue,info,enroll,start,session,reviewer,bindDevice,forgetDevice,logout,revoke};
 }

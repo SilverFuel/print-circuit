@@ -389,8 +389,6 @@
   const decimal=n=>String(Math.round(n*100)/100);
   const percent=value=>value==null?'—':decimal(100*value)+'%';
   const duration=ms=>ms>=hour?decimal(ms/hour)+' h':ms>=minute?Math.floor(ms/minute)+' min':Math.floor(ms/1000)+' s';
-  const statusNames={...states,idle:'Idle',unknown:'Job unknown',unseen:'Not found',searching:'Searching',saved:'Monitoring off',
-    connecting:'Connecting',disconnected:'Disconnected',waiting:'Waiting',stale:'Stale'};
   function standings(ctx,rows,sort){
     const ledger=ctx.read('availability',{})||{};
     const meters=ctx.read('service',{})?.meters||{};
@@ -399,7 +397,7 @@
       const stats=ledger[d.id]||{};
       const watched=Number.isFinite(stats.watched)?stats.watched:0;
       const online=watched>0 && Number.isFinite(stats.online)?stats.online/watched:null;
-      const status=statusNames[d.connection==='live'?d.state:d.connection]||'Unknown';
+      const status=window.CircuitStatus.label(window.CircuitStatus.key(d));
       board.set(d.id,{id:d.id,name:d.name,model:d.model,status,online,watched,meter:meters[d.id],
         finished:0,failed:0,count:0,rate:null});
     }

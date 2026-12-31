@@ -143,8 +143,6 @@
   function connections(root,ctx){
     const esc=ctx.esc;
     const now=Date.now();
-    const state={live:'Connected',stale:'Reading overdue',waiting:'Waiting for data',unseen:'Not found',searching:'Searching',
-      disconnected:'Disconnected',connecting:'Connecting',saved:'Monitoring off'};
     root.innerHTML='<section class="wu-links"><h3>Connection history</h3>'+
       '<p>Only a verified connection can confirm an address change. Retries reset on connection. Times are local. The last 16 events per printer stay on this computer without IP addresses.</p>'+
       '<p class="wu-warn"></p><div class="wu-fleet"></div></section>';
@@ -166,7 +164,7 @@
         const latest=events[0];
         const detail=latest&&(!history.last||latest.at>history.last)?latest.result:latest?.source;
         return '<details data-id="'+esc(d.id)+'"'+(open.has(d.id)?' open':'')+'><summary><span><b>'+esc(d.name)+'</b>'+
-          '<small>'+esc(ctx.monitoring===false?'Monitoring off':state[d.connection]||'Unknown')+'</small></span>'+
+          '<small>'+esc(ctx.monitoring===false?'Monitoring off':window.CircuitStatus.connection(d))+'</small></span>'+
           '<span>Last connected <b>'+esc(history.last?stamp(history.last):'No verified connection yet')+'</b><small>'+esc(detail||'')+'</small></span>'+
           '<span>Retries <b>'+(history.retries||0)+'</b><small>'+esc(retry)+'</small></span>'+
           '<span>Last address change <b>'+esc(history.changed?stamp(history.changed):'None recorded')+'</b></span></summary>'+

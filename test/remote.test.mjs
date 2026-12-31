@@ -135,14 +135,92 @@ test('the dedicated gateway admits only the owner and exposes a bounded app and 
     '/api/models/index','/api/models/check','/api/models/recover','/api/models/slice-print','/api/address','/api/pair'])
     for (const data of [undefined,{}]) assert.equal((await phone(path,data,headers)).status,403,path);
   const fleet=await ok(phone('/api/fleet',undefined,headers));
-  assert.equal(fleet.devices.length,2);
+  assert.equal(fleet.devices.length,4);
+  assert.deepEqual(fleet.devices.map(d=>d.name),['Atlas','Delta','Harbor','Meadow']);
   assert.equal(fleet.devices[0].percent,42);
   assert.equal(fleet.devices[1].percent,null);
   assert.equal(fleet.devices[1].state,'unknown');
+  assert.equal(fleet.devices[2].nozzle,39);
+  assert.equal(fleet.devices[2].state,'unknown');
+  assert.equal(fleet.devices[3].connection,'disconnected');
+  assert.equal(fleet.devices[3].state,'unknown');
+  assert.equal(fleet.devices[3].percent,null);
   assert(!JSON.stringify(fleet).includes('sensitive'));
   assert(!JSON.stringify(await ok(control('status'))).includes(code));
   assert.equal((await ok(control('revoke'))).sessions,0);
   assert.equal((await phone('/api/session',undefined,headers)).status,401);
+});
+
+test('an external document link gets a static 403 and only a new clean navigation gets the app',async t=>{
+  const {transport,start,control,enroll,phone}=await setup(t);
+  await start();
+  const port=transport.backend;
+  const external={...served,accept:'text/html,application/xhtml+xml,*/*;q=0.8',
+    'sec-fetch-site':'cross-site','sec-fetch-mode':'navigate','sec-fetch-dest':'document',
+    'sec-fetch-user':'?1',referer:'https://messages.example.test/private-chat?sample=redacted'};
+  const before=await ok(control('status'));
+  const direct=await send(port,'/',{...served,'sec-fetch-site':'none'});
+  assert.equal(direct.status,200);
+  assert.match(direct.raw.toString(),/mobile\.js/);
+  const first=await send(port,'/',external);
+  assert.equal(first.status,403);
+  assert.match(first.headers['content-type'],/^text\/html/);
+  assert.equal(first.headers['cache-control'],'no-store');
+  assert.equal(first.headers['referrer-policy'],'no-referrer');
+  assert.equal(first.headers['x-frame-options'],'DENY');
+  assert.equal(first.headers['cross-origin-opener-policy'],'same-origin');
+  assert.equal(first.headers['cross-origin-resource-policy'],'same-origin');
+  for (const name of ['set-cookie','location','refresh','access-control-allow-origin'])
+    assert.equal(first.headers[name],undefined);
+  for (const rule of ['default-src','frame-ancestors','form-action','base-uri'])
+    assert.ok(first.headers['content-security-policy'].includes(rule+" 'none'"));
+  const page=first.raw.toString();
+  assert.match(page,/<a href="\/" rel="noopener noreferrer">Open Print Circuit<\/a>/);
+  assert.match(page,/Copy address/);
+  assert.doesNotMatch(page,/<(?:script|iframe|form|input|link|img|object|base)\b|http-equiv|\bsrc=|\bon\w+=|url\(|@import|\/api\/|mobile\.js|https?:|private-chat|redacted/i);
+  for (const value of [host,login,served['x-forwarded-for']]) assert.ok(!page.includes(value));
+  for (const change of [{referer:undefined},{'sec-fetch-user':undefined},
+    {'sec-fetch-site':'same-site',referer:'https://'+host.split(':')[0]+':8450/'}]) {
+    const fields=Object.entries({...external,...change}).filter(([,value])=>value!==undefined);
+    const result=await send(port,'/',Object.fromEntries(fields));
+    assert.equal(result.status,403);
+    assert.deepEqual(result.raw,first.raw);
+  }
+  assert.deepEqual(await ok(control('status')),before);
+  const next=await send(port,'/',{...served,'sec-fetch-site':'same-origin','sec-fetch-mode':'navigate',
+    'sec-fetch-dest':'document','sec-fetch-user':'?1'});
+  assert.equal(next.status,200);
+  assert.deepEqual(next.raw,direct.raw);
+  assert.equal((await phone('/api/session')).status,401);
+  assert.equal((await send(port,'/private-link.html',served)).status,404);
+
+  const {headers,cookie}=await enroll();
+  async function opaque(path,extra={},data) {
+    const result=await send(port,path,{...external,...extra},data);
+    assert.equal(result.status,403);
+    assert.match(result.headers['content-type'],/^application\/json/);
+    assert.deepEqual(result.body,{});
+    assert.equal(result.headers['set-cookie'],undefined);
+  }
+  for (const path of ['/?next=example','//example','/mobile.js','/private-link.html','/api/session','/api/models','/api/fleet'])
+    await opaque(path);
+  for (const path of ['/','/api/enroll','/api/unlock','/api/active','/api/logout','/api/models/import'])
+    await opaque(path,headers,{});
+  for (const extra of [{host:'wrong.test'},{'tailscale-user-login':'someone@example.test'},
+    {'tailscale-user-login':[login,login]},{'tailscale-funnel-request':'?1'},
+    {'x-forwarded-proto':'http'},{'x-forwarded-host':'other.test'},{'x-forwarded-for':'invalid'},
+    {origin},{origin:'https://outside.test'},{origin:'null'},{referer:origin+'/'},
+    {referer:origin+'@untrusted.example/'},{referer:'invalid'},{referer:'data:,invalid'},
+    {'sec-fetch-mode':'cors'},{'sec-fetch-dest':'iframe'},{'sec-fetch-dest':'frame'},
+    {'sec-fetch-dest':'empty'},{'sec-fetch-user':'?0'},{'sec-fetch-site':'same-origin'},
+    {accept:'application/json'},{'sec-purpose':'prefetch'},{purpose:'prefetch'},
+    {'x-printroom':'1'},{'x-printroom-instance':'example'},{'x-screen':'paired'},
+    {authorization:'Bearer invalid'},{cookie},{cookie:cookie+'; '+cookie},{cookie:'__Host-PrintCircuitOwner=bad'},
+    {'content-type':'application/json'},headers]) await opaque('/',extra);
+  for (const name of ['accept','sec-fetch-mode','sec-fetch-dest','sec-fetch-user','sec-fetch-site','referer'])
+    await opaque('/',{[name]:[external[name],external[name]]});
+  assert.equal((await phone('/api/session',undefined,headers)).status,200);
+  assert.equal((await ok(control('status'))).sessions,1);
 });
 
 test('the same catalog, profiles and slice records reach authenticated phones with revision guards',async t=>{

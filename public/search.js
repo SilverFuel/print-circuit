@@ -2,16 +2,16 @@
 (() => {
   'use strict';
   const links = {
-    live:'connected online reporting', waiting:'connected online syncing incomplete',
+    live:'connected online reporting', waiting:'connected online syncing',
     unseen:'offline disconnected unreachable missing', disconnected:'offline unreachable lost',
-    lost:'offline disconnected unreachable', stale:'outdated incomplete',
+    lost:'reconnecting', stale:'connected online outdated overdue',
     searching:'finding', connecting:'connecting', saved:'saved',
   };
   const states = {
     printing:'running active busy', preparing:'starting preparing active busy',
     paused:'pause stuck halted attention', failed:'failure error stopped attention',
     finished:'done complete completed success successful', idle:'ready available free standby',
-    unknown:'partial incomplete listening',
+    unknown:'partial incomplete listening job',
   };
 
   function normalize(value) {
@@ -56,14 +56,19 @@
     const fields=[device.name,device.location];
     const codes=[model];
     const aliases=[link,links[link]];
+    const status=window.CircuitStatus;
+    const key=status.key({...device,connection:link});
+    if(status.group(key)==='unknown'){
+      aliases.push('unknown',states.unknown);
+      codes.push('Job unknown',status.label(key));
+    }
     if(model==='x1c')codes.push('X1 Carbon');
     if(model==='x1carbon')codes.push('X1C');
     if(model==='h2dpro')codes.push('H2D');
     if(link==='unseen')codes.push('Not found');
     if(link==='saved')codes.push('Monitoring off');
     if(live){
-      const state=device.state || 'unknown';
-      aliases.push(state,states[state]);
+      if(key!=='unknown')aliases.push(key,states[key]);
       fields.push(device.job,device.fault,device.faultDetail);
       if(device.fault){
         aliases.push('attention alert issue fault');

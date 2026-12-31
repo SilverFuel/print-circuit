@@ -26,12 +26,13 @@ test('installation opens the private root and uses correctly sized local launche
   }
 });
 
-function worker(fetch) {
+function worker(fetch,online=true) {
   const events={};
-  const self={location:{origin},addEventListener(type,handler){events[type]=handler;}};
+  const self={location:{origin},navigator:{onLine:online},addEventListener(type,handler){events[type]=handler;}};
   runInNewContext(file('mobile-sw.js').toString(),{self,fetch,Response});
-  return (path,method='GET',mode='navigate')=>{
-    const request={url:new URL(path,origin).href,method,mode};
+  return (path,method='GET',mode='navigate',details={})=>{
+    const request={url:new URL(path,origin).href,method,mode,destination:'document',isReloadNavigation:true,
+      referrer:'',...details};
     let result;
     events.fetch({request,respondWith(response){result=response;}});
     return result;
@@ -47,6 +48,24 @@ test('the worker never intercepts APIs, originals, assets or non-root navigation
   }
   assert.equal(handle('/','POST'),undefined);
   assert.equal(handle('/','GET','same-origin'),undefined);
+});
+
+test('the worker preserves browser navigation metadata for links, fresh visits and frames',async()=>{
+  const unexpected=()=>assert.fail('A new fetch would lose the original browser navigation');
+  const online=worker(unexpected),offline=worker(unexpected,false);
+  for (const referrer of ['https://messages.example.test/',origin+'.other.test/','about:client','']) {
+    const visit={referrer,isReloadNavigation:false};
+    assert.equal(online('/','GET','navigate',visit),undefined);
+    if (referrer) assert.equal(online('/','GET','navigate',{referrer}),undefined);
+    const unavailable=await offline('/','GET','navigate',visit);
+    assert.equal(unavailable.status,503);
+    assert.equal(unavailable.headers.get('cache-control'),'no-store');
+    assert.match(await unavailable.text(),/Print Circuit is offline/);
+  }
+  for (const destination of ['iframe','frame','empty','object']) {
+    assert.equal(online('/','GET','navigate',{destination}),undefined);
+    assert.equal(offline('/','GET','navigate',{destination}),undefined);
+  }
 });
 
 test('navigation passes through denials, never reuses a previous response and fails closed offline',async()=>{

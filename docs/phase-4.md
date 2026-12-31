@@ -17,14 +17,31 @@ Use the computer with your model library as the host. An enrolled phone, tablet 
 
 1. On the host’s local dashboard, choose **Settings → Private access**. Before the first printer is connected, **Private access** is also on the setup screen.
 2. Choose **Check Tailscale**. This reads the local node and Serve status. Confirm the personal login and HTTPS name. The host offers unused ports between `8444` and `8453`. Pick the port covered by your owner restriction. Reuse the same address and port on later starts so the installed app and browser storage still match.
-3. Once the policy is restricted, check the confirmation box and choose **Start private access**. Wait for **Private access is on**. Only this action starts a foreground Serve route. Existing routes stay in place.
-4. While connected to Tailscale, scan the QR or use **Copy address**. Check that the address matches the host. A QR contains the address alone. Never bypass an HTTPS warning.
+3. Once the policy is restricted, check the confirmation box. On a Mac, you can also select **Restore private access when Print Circuit opens**. It starts unchecked. Choose **Start private access** and wait for **Private access is on**. Other routes stay in place.
+4. While connected to Tailscale, scan the QR code or use **Copy address**. Check that the address matches the host. A QR code contains the address alone. Never bypass an HTTPS warning.
+   - If you follow a link from a message or another site, you may see **Open Print Circuit**. Tap it to continue. This first page has no account or library information and cannot sign you in.
+   - If you see **Pretty print**, an empty page or the same button again, use **Copy address** on the host. Paste the whole address into your browser’s address bar and press Go or Enter.
 5. Install before entering a code if you want the home-screen app. You can also use a normal browser.
    - On [iPhone](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) or iPad, use Safari’s **Share → Add to Home Screen**. Turn on **Open as Web App** if it appears, then tap **Add**.
    - On [Android](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en), use **Install app** if offered. In Chrome’s menu look for **Add to Home screen** or **Install and create shortcut**, then **Install**.
    - Open the new icon. An installed app may have storage separate from the original browser. Use a separate code for each browser or device.
 6. On the host choose **Create code**. Enter the 12 characters on the phone within five minutes. A code works once. **Replace code** retires the previous code. Five wrong attempts retire a code. The host issues up to five codes per five minutes.
-7. Only select **Remember this device** on a device you control. Otherwise use a fresh code after a full reload or new launch. With a remembered device, choose **Sign in on this device** to start a new session. Lock your phone when it is unattended.
+7. Leave both options off on a shared computer or phone. You’ll need another code when you reopen or reload the app. On your own device, select **Remember this device** to use **Sign in on this device** next time.
+8. To sign in when the app opens, also select **Reconnect automatically** before you connect. Anyone who can open this browser could access your library. Lock your device when you leave it unattended.
+
+### How reconnect works
+
+Each browser makes its own choice. A device you paired earlier still asks you to sign in. To change your choice, go to **Account → Sign out & forget** and pair again with a new code.
+
+Keep Tailscale connected and Print Circuit open on the host. When you open the app in the foreground, it can try once to sign in with your device key. The host checks a new challenge each time. The app never saves a sign-in code or copies session details into browser storage. Reconnecting does not renew the 30-day limit.
+
+After a failed attempt or a session timeout, choose **Sign in on this device** to continue. The app will wait for you instead of trying again in the background. If the owner stopped or revoked access, you’ll need a new code. An existing session still locks after 30 minutes without activity or 12 hours total.
+
+### When you reopen the Mac app
+
+**Restore private access when Print Circuit opens** is a separate choice on the host. It lets the Mac reopen the same private address after a normal quit for up to 30 days from your approval. Each trusted device also keeps its original expiry date. Restarting does not extend either limit. Without restore, quit ends the device links.
+
+The Mac checks the Tailscale account, computer identity, name, HTTPS port and private route again. If the port is busy, the account changes, Funnel is enabled or a check fails, access stays off. The app never selects a different port for you. Check your network rules and review **Settings → Private access** again. After a crash, force-quit or failed shutdown, you may need to start access again and pair each device.
 
 ## What follows you
 
@@ -46,14 +63,16 @@ Enabling private access leaves all existing Workshop data in its original browse
 
 The phone hides its workspace. Reconnect Tailscale and check that the host is awake. The app can recheck an existing session on reconnect. **Check connection** does this manually. A form may survive in memory in that window until its session expires. Closing or reloading can lose drafts.
 
+A new visit goes directly through the browser so it can tell the host where a link came from. If the computer is unreachable, you may see the browser’s connection error. When your device reports it is offline, the installed app can show its own offline page.
+
 A request might have finished before the connection dropped. Inspect the library or queue first. An interrupted import batch stops at the uncertain file. Remaining files are left unsent. The phone never automatically retries a write or submits a second job. The service worker only supplies an offline explanation for the home page. It has no model cache, offline queue or background upload. Explicit downloads remain on the device after sign-out.
 
 ## End or replace access
 
 - **Account → Sign out & forget** revokes the current device’s registration and associated sessions on the host and removes the local signing key. An unremembered session shows **Sign out**. If the device is lost or sign-out cannot be confirmed, use the host controls.
 - On the host, **Revoke all** invalidates every session, unspent code and remembered device while keeping the private address on. Create fresh codes for the devices you still use.
-- **Stop private access → Stop and forget** ends the route and clears all grants. Saved models, profiles and completed results are unchanged. Queued slices can still finish. Closing a browser tab alone leaves active private access running.
-- **Settings → Stop** controls local printer monitoring and shared displays separately. To upgrade, stop private access and screen sharing, and wait for slicing to finish. On Mac, quit the app from the Dock. On Windows, reopen the launcher if needed, stop access, close all dashboard tabs and allow about a minute for exit. A full quit interrupts unfinished jobs and forgets all mobile grants. No authorization survives a restart of the host.
+- **Stop private access → Stop and forget** ends the route, turns off restore and clears all grants. Saved models, profiles and completed results are unchanged. Queued slices can still finish. Closing a browser tab alone leaves active private access running.
+- **Settings → Stop** controls local printer monitoring and shared displays separately. To upgrade, stop private access and screen sharing, and wait for slicing to finish. On Mac, quit the app from the Dock. On Windows, reopen the launcher if needed, stop access, close all dashboard tabs and allow about a minute for exit. A full quit interrupts unfinished jobs and ends all sessions.
 - If the host says access is blocked during shutdown, the listener is rejecting requests while the app checks whether forwarding ended. Inspect **Tailscale Serve status** on the host. Keep any other route intact. Do not reset Serve. If the app was forcibly terminated, check that the dedicated route has disappeared before reusing it.
 
 ## Verify the connection
@@ -73,6 +92,8 @@ The host uses the installed [Serve CLI](https://tailscale.com/docs/reference/tai
 Every mobile request requires the expected host and [Serve identity header](https://tailscale.com/docs/features/tailscale-serve#identity-headers). A private operation also requires an active owner session. The secure, HTTP-only, strict same-site cookie is paired with a separate in-memory token on reads and writes. A cookie alone cannot retrieve a session. Writes require the exact HTTPS origin. The desktop’s direct route and paired displays cannot use the phone cookie.
 
 A session expires after 30 minutes of inactivity or 12 hours total. Up to eight sessions and eight remembered registrations are held in memory. An optional [Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/generateKey) signing key is non-exportable and kept in the enrolling browser’s IndexedDB. It signs a one-use challenge for this exact origin. Only its public key and a random identifier are registered on the host, for up to 30 days while access stays on. Treat an unlocked remembered device as having owner access.
+
+With Mac restore enabled, a successful quit writes a single-use file under `access.local` in the host data folder. Only the local user can read it. The file holds the approved owner, computer, address, port, dates and unexpired public device registrations. It excludes browser private keys, codes, challenges, cookies and session secrets. The app consumes this file before reopening the route. No earlier list remains to bring a revoked device back. Keep this folder private and leave it out of library backups and transfers.
 
 If the name or port changes, open the new address, reinstall the icon and enroll again. If storage reports an interrupted save or needs setup, use **Workshop → Models** on the host. Stop the host before restoring the entire model folder. Phase 4 adds no database migration. To roll back, stop access, quit and open the earlier build using the same private data folder. Run only one host against the folder.
 

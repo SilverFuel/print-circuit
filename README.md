@@ -16,7 +16,9 @@ Node.js is included on Mac and Windows. The dashboard opens in your default brow
 
 **First launch** — This build has a local signature only. It has no Apple Developer ID or notarization, so macOS may block it. If you trust the source, verified the download and macOS says it can't verify the developer, try opening the app once. Then go to **System Settings → Privacy & Security → Open Anyway** and confirm. Stop if macOS reports damage or malware. See [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445).
 
-Click the Dock icon to open the board again. Choose **Quit Print Circuit** from the Dock to stop the app, disconnect shared screens and end private phone access.
+Click the Dock icon to open the board again. **Quit Print Circuit** disconnects shared screens and closes the private address. If you selected **Restore private access when Print Circuit opens**, the Mac will check the same account and address when you open the app again. **Stop private access** turns off restore and forgets trusted devices.
+
+To open the Mac app for the library without starting printer monitoring, quit the app and run `open "/Applications/Print Circuit.app" --args --library-only`. This applies to that launch only. Opening the app normally keeps the usual monitoring behavior.
 
 ### Windows · 64-bit
 
@@ -45,7 +47,7 @@ The preview uses made-up jobs. The live board uses printer pictures from Bambu S
 - **Arrange** lets you drag printers or tap one to pick a numbered position. Select **Done** to finish. **My order** restores your layout after sorting.
 - **Auto** fits the printers to your screen. On short screens, it trades photos for compact rows. Choose **Grid**, **List** or **Wall** for a different view. Tap **All printers** to fit the board again.
 - **On a tablet**, use the blue menu to filter printers. Tap the trophy for the leaderboard or the arrow beside **Next finish** for the full list. On shared screens, shop records stay on the main computer.
-- Search by name, model, location, job, material or status. Try “done,” “stuck” or “offline.” Search also handles common typos.
+- Search by name, model, location, job, material or status. Try “done,” “stuck,” “job unknown” or “offline.” Search also handles common typos.
 - **Next finish** highlights the first printer due to finish in green. Select any name in the finish order to see the job, or use the arrow to see all estimates.
 - **Leaderboard** shows up to ten printers ranked by success rate. Select the row for the full standings, job counts and failure log. A printer gets its first score after the board sees a job run and finish or fail.
 
@@ -202,13 +204,14 @@ Under **Service → Add schedule**, check the guide for your model. Some tasks d
 Private access starts **off**. Keep Print Circuit running on the computer with your models and Bambu Studio. Use the same personal Tailscale account on that computer and your phone. Shared screens use a separate pairing process.
 
 1. On the host, choose **Settings → Private access → Check Tailscale**. The first printer setup screen also has a **Private access** button. Check the account, address and free HTTPS port.
-2. Before starting, restrict that TCP port on this host to your account in Tailscale. Check for any broader ACLs or grants. Print Circuit cannot check your policy. Review the [privacy and HTTPS requirements](docs/phase-4.md#before-you-start), confirm the restriction and choose **Start private access**.
-3. With Tailscale connected, scan the address on the host. In Safari on iPhone, use **Share → Add to Home Screen**. In Chrome on Android, use **⋮ → Add to Home screen → Install**. Open the installed app before pairing.
-4. On the host, choose **Create code**. Enter the single-use code on the phone within five minutes. **Remember this device** is optional. Use it only on your personal device.
+2. Before starting, restrict that TCP port on this host to your account in Tailscale. Check for any broader ACLs or grants. Print Circuit cannot check your policy. Review the [privacy and HTTPS requirements](docs/phase-4.md#before-you-start) and confirm the restriction. On a Mac, you can also choose **Restore private access when Print Circuit opens** for up to 30 days. Then choose **Start private access**.
+3. With Tailscale connected, scan the address on the host. If a link opens a page with **Open Print Circuit**, tap that button. You can also use **Copy address** on the host and paste it into your browser’s address bar. In Safari on iPhone, use **Share → Add to Home Screen**. In Chrome on Android, use **⋮ → Add to Home screen → Install**. Open the installed app before pairing.
+4. On the host, choose **Create code**. Enter the single-use code in the app within five minutes. Use a separate code for each phone or computer.
+5. On a personal device, you can select **Remember this device** to sign in again without a code. Also select **Reconnect automatically** if you want the app to sign in when you open it. Anyone who can open that browser could access your library. Leave both boxes clear on a shared device.
 
 Open **Models** for the same private originals, versions, favorites, folders and tags. **Slices** shows the host’s profiles, queue and results. You can [review a plate and approve its handoff](#review-a-plate-for-printing) on your phone. Opening, downloading the approved copy and releasing it stay on the host. After setup on the host, **Slices → Production** opens the shared schedule, run history and insights. You can reserve, inspect and plan repeats on the phone. **Fleet** shows read-only printer reports. Automatic observations and display preferences stay in the originating browser.
 
-Closing the browser keeps private access running. In **Private access**, choose **Revoke all** to sign out every device or **Stop private access** to end the route and clear all grants. Quitting the host also ends access. The [phone guide](docs/phase-4.md) covers reconnection, recovery, limits and stopping safely.
+Closing a browser tab keeps private access running. **Revoke all** signs out and forgets every device while leaving the address available. **Stop private access** also closes the address and turns off restore. The [phone guide](docs/phase-4.md) covers reconnection, recovery and limits.
 
 ## Put it on a TV or iPad
 
@@ -240,9 +243,13 @@ Stop private access and screen sharing. Wait for any slices to finish. On Mac, q
 
 You can keep Bambu Cloud and Handy enabled if your printer and firmware allow local updates in cloud mode. Print Circuit verifies each printer’s certificate and listens locally. Access codes stay out of the browser. Use Studio or Handy for controls.
 
-**Why does a connected printer say “Job unknown”?**
+**What’s the difference between “Connected — Job Unknown” and “Offline”?**
 
-Some models, including the P1P and A2L, send only changes. Print Circuit never requests a full report, so a print already underway may take time to appear. Missing data doesn’t mean idle.
+- **Connected — Job Unknown** means Print Circuit is connected to the printer and is waiting for current job details. The printer may already be printing. Some models send only changes, so each computer may learn about the same job at a different time.
+- **Offline** means Print Circuit can’t reach the printer. Check the printer’s power and network connection.
+- **Reconnecting** means the screen lost touch with Print Circuit. It will try again automatically.
+
+Choose **Job unknown** or **Offline** to see only those printers. The dashboard listens for updates and never asks a printer for a full report.
 
 **Why are some readings blank?**
 
@@ -252,7 +259,7 @@ Print Circuit only shows what the printer sends. A missing AMS weight, tag or se
 
 Restart Print Circuit after adding printers in Studio. A generic printer picture just means Studio’s model artwork was unavailable.
 
-**I see “Not found” or a busy port.**
+**I see “Offline” or a busy port.**
 
 Click the **connected count** at the top of the board or open **Settings → Connection check**. Leave Studio running. The check updates while you watch and lists missing printers first.
 
@@ -283,7 +290,7 @@ Fixed addresses take priority. Otherwise Print Circuit tries the last address it
 
 **Local IP** shows automatic addresses in faint text. Typing an address fixes it in that browser. If you used **Use found IPs** in 0.2.1, your fixed addresses still work. To let Print Circuit follow a changed address, clear that field and save.
 
-**Connected** with **Job unknown** means the printer has connected but hasn't reported its job yet. It doesn't need another IP.
+If the card says **Connected — Job Unknown**, leave the address as it is. The printer is connected.
 
 **How do I stop monitoring?**
 
@@ -332,7 +339,7 @@ Node tests run offline. The browser checks use sample data and require Python, P
 | `monitor.mjs`, `connections.mjs`, `ping.mjs`, `telemetry.mjs` | Connection history, local packet checks and printer reports |
 | `server.mjs` | Local dashboard, screen pairing and host lifetime |
 | `remote-access.mjs`, `tailscale.mjs`, `serve-parent.mjs` | Local owner setup, private HTTPS preflight and foreground process supervision |
-| `mobile-gateway.mjs`, `owner-auth.mjs`, `owner-devices.mjs` | Mobile route selection, sessions, device enrollment and revocation |
+| `mobile-gateway.mjs`, `owner-auth.mjs`, `owner-devices.mjs`, `owner-restore.mjs` | Private access, sessions, device enrollment, revocation and optional Mac restart |
 | `public/remote.*`, `public/access-qr.js`, `public/mobile*`, `public/owner-device.js`, `public/model-sync.js` | Host controls, offline QR rendering, installable owner app and cross-device refresh |
 | `models.mjs`, `catalog.mjs`, `model-service.mjs`, `model-worker.mjs` | Private SQLite originals, catalog, owner checks and bounded worker |
 | `model-import.mjs`, `model-geometry.mjs`, `model-3mf.mjs`, `model-step.mjs`, `model-gcode.mjs` | File readers, preview geometry and thumbnail generation |

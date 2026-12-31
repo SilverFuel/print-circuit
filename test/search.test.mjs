@@ -6,12 +6,49 @@ import {runInNewContext} from 'node:vm';
 // Use the same fictional room as the dashboard preview, with neither the
 // browser's storage nor any live printer information in scope.
 const scope={window:{}};
-for(const file of ['sample.js','search.js']){
+for(const file of ['sample.js','printer-status.js','search.js']){
   runInNewContext(readFileSync(new URL('../public/'+file,import.meta.url),'utf8'),scope);
 }
 const {matches}=scope.window.CircuitSearch;
 const fleet=scope.sampleFleet().devices;
 const search=query=>Array.from(fleet.filter(d=>matches(d,query)),d=>d.name);
+
+test('a connected printer without a fresh job is never classified or found as offline or idle',()=>{
+  const status=scope.window.CircuitStatus;
+  for(const connection of ['live','waiting','stale']){
+    const d={name:'North',connection,state:connection==='live'?'unknown':'printing',percent:80};
+    assert(status.connected(d));
+    assert.equal(status.connection(d),'Connected — Job Unknown');
+    assert.equal(status.label(status.key(d)),'Connected — Job Unknown');
+    for(const q of ['connected','job unknown','"job unknown"','Connected — Job Unknown','"Connected — Job Unknown"','online','incomplete']){
+      assert(matches(d,q),connection+' '+q);
+    }
+    for(const q of ['offline','disconnected','idle','printing','finished'])assert(!matches(d,q),connection+' '+q);
+  }
+  for(const state of [null,'not-known','constructor','offline']){
+    assert.equal(status.key({connection:'live',state}),'unknown');
+  }
+});
+
+test('offline, startup, disabled monitoring and a lost dashboard are different states',()=>{
+  const status=scope.window.CircuitStatus;
+  for(const [connection,label] of Object.entries({disconnected:'Offline',unseen:'Offline',connecting:'Connecting',
+    searching:'Searching',saved:'Monitoring off',lost:'Reconnecting'})){
+    const d={connection,state:'printing',job:'Old tray',percent:80};
+    assert(!status.connected(d));
+    assert.equal(status.label(status.key(d)),label);
+    assert.equal(matches(d,'offline'),label==='Offline');
+    for(const q of ['job unknown','unknown','connected','tray','printing','idle'])assert(!matches(d,q),connection+' '+q);
+  }
+  for(const state of ['printing','preparing','paused','failed','idle','finished']){
+    const d={connection:'live',state};
+    assert.equal(status.connection(d),'Connected');
+    assert.equal(status.key(d),state);
+    assert(matches(d,'connected'));
+    assert(!matches(d,'job unknown'));
+    assert(!matches(d,'offline'));
+  }
+});
 
 test('mixed case, punctuation, diacritics, partial names and missing separators',()=>{
   assert.equal(search('   ').length,fleet.length);

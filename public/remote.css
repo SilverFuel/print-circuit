@@ -23,6 +23,7 @@
 #privateAccess .ra-note p+p{margin-top:10px}
 .ra-consent{display:flex;align-items:flex-start;gap:11px;cursor:pointer;font-weight:500}
 .ra-consent input{flex:none;width:20px;height:20px;accent-color:var(--mint);margin:0}
+#privateAccess .ra-restore p{margin-left:31px;color:var(--dim);font-size:14px}
 .ra-actions:has(>:only-child){justify-content:flex-end}
 .ra-connect{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
 .ra-connect>div:only-child{grid-column:1/-1}

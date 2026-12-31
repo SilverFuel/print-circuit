@@ -71,9 +71,11 @@ def navigate(page):
     assert len(models) == 11
     assert models.count('Bambu Lab A2L') == 4
     assert 'Bambu Lab A1' not in models
-    missing = page.locator('.card').filter(has_text='Not found')
+    missing = page.locator('.card').filter(has_text='Offline')
     assert missing.count() == 1 and missing.locator('.identity > span').inner_text() == 'Bambu Lab P1P'
-    assert missing.locator('.status').inner_text().strip().lower() == 'job unknown'
+    assert missing.locator('.status').inner_text().strip() == 'Offline'
+    assert 'unknown' not in missing.inner_text().lower()
+    assert missing.locator('.connection').inner_text() == 'No reply'
     assert page.locator('.card .connection').count() == 11
     assert page.locator('#finish .nextJob b').inner_text() == 'Orion'
     # A fresh checkout can lack all of Studio's local printer pictures.

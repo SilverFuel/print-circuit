@@ -18,7 +18,9 @@ TIMEOUT = 10000
 
 
 @contextmanager
-def host(printing=False):
+def host(printing=False, *, restartable=False):
+    if restartable and (printing or os.name != 'posix'):
+        raise ValueError('The restore fixture needs a private POSIX folder and no printing fixture.')
     with tempfile.TemporaryDirectory(prefix='Print Circuit HTTPS ') as folder:
         # A new cert lives only inside this disposable test directory. The test
         # client accepts it in a fresh browser context behind a loopback proxy.
@@ -41,11 +43,24 @@ def host(printing=False):
         command = ['node', 'test/remote-host.mjs', folder]
         if printing:
             command.append('print-fixture')
+        elif restartable:
+            command.append('restore-fixture')
         with subprocess.Popen(command, cwd=ROOT,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
             try:
                 desktop, proxy = map(int, process.stdout.readline().split())
-                yield f'http://127.0.0.1:{desktop}', f'http://127.0.0.1:{proxy}', pin
+                endpoints = f'http://127.0.0.1:{desktop}', f'http://127.0.0.1:{proxy}', pin
+                if restartable:
+                    def restart():
+                        import select
+                        process.stdin.write('restart\n')
+                        process.stdin.flush()
+                        if not select.select([process.stdout], [], [], 12)[0]:
+                            raise TimeoutError('Private host did not restart')
+                        assert process.stdout.readline().strip() == str(desktop)
+                    yield (*endpoints, restart)
+                else:
+                    yield endpoints
             finally:
                 process.stdin.close()
                 assert process.wait(timeout=12) == 0
@@ -108,6 +123,56 @@ def mobile(browser, proxy):
                                viewport=dict(width=390, height=844), reduced_motion='reduce')
 
 
+def external_link(browser, proxy):
+    # A genuine top-level link click from a synthetic chat page. No outside
+    # site is contacted, and the browser supplies its own navigation headers.
+    source = 'https://messages.example.invalid/'
+    ctx = mobile(browser, proxy)
+    try:
+        page = ctx.new_page()
+        page.set_default_timeout(TIMEOUT)
+        page.route(source, lambda route: route.fulfill(
+            status=200, content_type='text/html', body=(
+                f'<a href="{SITE}/">Library</a>'
+                f'<a href="{SITE}/" rel="noreferrer noopener">Private link</a>')))
+        requests = []
+        page.on('request', lambda req: requests.append((req.method, req.url)))
+        for attempt, label in enumerate(('Library', 'Library', 'Private link')):
+            # Check a cold visit, then two more in the same profile after the
+            # worker activates. Chat apps often omit the referring address.
+            page.goto(source)
+            requests.clear()
+            with page.expect_response(SITE + '/') as first:
+                page.get_by_role('link', name=label, exact=True).tap()
+            assert first.value.status == 403 and first.value.headers['content-type'].startswith('text/html')
+            link = page.get_by_role('link', name='Open Print Circuit', exact=True)
+            expect(link).to_be_visible()
+            expect(link).to_have_attribute('href', '/')
+            expect(page.locator('body')).to_contain_text('Copy address')
+            expect(page.locator('script,form,input,iframe,#workspace,#gate')).to_have_count(0)
+            assert not ctx.cookies(SITE)
+            for width in (320, 390, 1280):
+                page.set_viewport_size(dict(width=width, height=640))
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                assert link.bounding_box()['height'] >= 44
+            assert requests == [('GET', SITE + '/')], requests
+            page.set_viewport_size(dict(width=390, height=844))
+            with page.expect_response(SITE + '/') as second:
+                link.tap()
+            assert second.value.status == 200 and 'referer' not in second.value.request.headers
+            expect(page.locator('#code')).to_be_visible()
+            expect(page.locator('#workspace')).to_be_hidden()
+            assert not any(method != 'GET' or '/api/' in url for method, url in requests)
+            assert not ctx.cookies(SITE)
+            if attempt == 0:
+                assert page.evaluate("""async()=>Promise.race([
+                  navigator.serviceWorker.ready.then(reg=>reg.active?.state==='activated'),
+                  new Promise(r=>setTimeout(()=>r(false),5000))
+                ])""")
+    finally:
+        ctx.close()
+
+
 def check(browser, phone_browser, origin, proxy, name):
     errors, calls = [], []
     desktop = browser.new_page(viewport=dict(width=1280, height=940), reduced_motion='reduce')
@@ -158,6 +223,17 @@ def check(browser, phone_browser, origin, proxy, name):
     expect(phone.locator('.printers')).to_contain_text('Atlas')
     expect(phone.locator('.printers')).to_contain_text('42%')
     expect(phone.locator('.printers')).to_contain_text('3 min ago')
+    expect(phone.locator('.printer.stale .state')).to_have_text('Connected — Job Unknown')
+    expect(phone.locator('.printer.stale progress')).to_have_count(0)
+    expect(phone.locator('.printer.unknown .state')).to_have_text('Connected — Job Unknown')
+    expect(phone.locator('.printer.unknown')).to_contain_text('39°C')
+    expect(phone.locator('.printer.disconnected .state')).to_have_text('Offline')
+    expect(phone.locator('.printer.disconnected')).not_to_contain_text('Job Unknown')
+    expect(phone.locator('.printers progress')).to_have_count(1)
+    expect(phone.locator('.counts')).to_contain_text('3 of 4 connected · 1 printing · 2 waiting for job details · 1 offline')
+    for width in (320, 390, 744):
+        phone.set_viewport_size(dict(width=width, height=720))
+        assert phone.locator('.printer.stale').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
     expect(phone.locator('.printers')).not_to_contain_text('sensitive')
     expect(phone.locator('.printers button')).to_have_count(0)
     tab('models').tap()
@@ -271,3 +347,14 @@ if __name__ == '__main__':
                 with devices(api, name, pin) as (browser, phone_browser):
                     check(browser, phone_browser, origin, proxy, name)
             print('Private HTTPS owner workflow passed on', name, 'with synthetic identities, TLS and slices.', flush=True)
+            # A separate fixture ensures the link check starts without a
+            # cookie, service worker, or credentials from the workflow above.
+            with host() as (origin, proxy, pin):
+                with devices(api, name, pin) as (browser, phone_browser):
+                    desktop = browser.new_page(viewport=dict(width=1280, height=940), reduced_motion='reduce')
+                    access(desktop, origin)
+                    external_link(phone_browser, proxy)
+                    expect(desktop.locator('.ra-counts')).to_contain_text('0 active sessions')
+                    expect(desktop.locator('.ra-code strong')).to_have_count(0)
+                    desktop.close()
+            print('Direct and repeated external navigations passed on', name, flush=True)

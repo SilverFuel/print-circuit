@@ -70,7 +70,7 @@ const visible=()=>dataset()?.devices.filter(d=>!d.hidden)??[];
 const workshop=window.CircuitWorkshop;
 function shopContext(id){
   if(!workshop||(!sample&&!actual?.owner))return;
-  const devices=customOrder.sort(visible()).map(d=>lost&&!sample?{...d,connection:'disconnected',state:'unknown',units:[]}:d);
+  const devices=customOrder.sort(visible()).map(d=>lost&&!sample?{...d,connection:'lost',state:'unknown',units:[]}:d);
   if(id)devices.sort((a,b)=>Number(b.id===id)-Number(a.id===id));
   const ctx=workshop.context(devices,sample,esc,message);
   ctx.icon=ico;
@@ -98,11 +98,10 @@ function observeShop(){
 const shortTime=m=>m==null?'—':m===0?'<1m':(m>=60?Math.floor(m/60)+'h ':'')+(m%60?m%60+'m':'').trim();
 const ageText=t=>t==null?'No report yet':t<10000?'Just now':t<60000?Math.floor(t/1000)+'s ago':shortTime(Math.floor(t/60000))+' ago';
 const degree=v=>v==null?'—':Math.round(v)+'°';
-const info={
-  printing:['Printing','green'],paused:['Paused','amber'],preparing:['Preparing','blue'],idle:['Idle','muted'],finished:['Finished','blue'],failed:['Failed','red'],unknown:['Partial','muted'],
-  saved:['Saved','muted'],waiting:['Waiting','muted'],searching:['Finding','muted'],connecting:['Connecting','muted'],stale:['Stale','amber'],unseen:['Not found','muted'],disconnected:['Disconnected','muted'],lost:['Disconnected','red']
-};
-function key(d){return lost&&!sample?'lost':d.connection==='live'?d.state:d.connection;}
+const printerStatus=window.CircuitStatus;
+const tones={printing:'green',paused:'amber',preparing:'blue',finished:'blue',failed:'red',stale:'amber',lost:'red'};
+function key(d){return lost&&!sample?'lost':printerStatus.key(d);}
+const category=d=>printerStatus.group(key(d));
 const needs=d=>['paused','failed'].includes(key(d)) || (d.connection==='live' && d.fault && key(d)!=='lost');
 const active=d=>['printing','preparing','paused'].includes(key(d));
 const reporting=d=>d.connection==='live' && key(d)!=='lost';
@@ -110,17 +109,18 @@ const partial=d=>key(d)==='unknown'&&[d.percent,d.minutes,d.layer,d.job].some(v=
 const nameOf=d=>d.model==='X1C'?'X1 Carbon':d.model;
 const slotColor=s=>/^#[a-f\d]{6}$/i.test(s?.color)?s.color:'#666e79';
 const slots=d=>reporting(d)?(d.units||[]).flatMap(u=>u.slots):[];
-function status(d) {
-  const [label,color]=reporting(d)&&d.state!=='unknown' ? info[d.state]||info.unknown : ['Job unknown','muted'];
+function statuses(d) {
   const k=key(d),flag=({printing:'go',preparing:'caution',paused:'caution',failed:'stop',finished:'check'})[k];
+  const label=printerStatus.label(k),color=tones[k]||'muted';
+  const linked='<span class="connection linked"><i></i>Connected</span>';
+  if(category(d)==='unknown'){
+    return '<span class="statuses uncertain" role="group" aria-label="'+label+'" title="'+label+'">'+linked+
+      '<span class="statusJoin"> — </span><span class="status '+color+'">Job Unknown</span></span>';
+  }
   const meter=k==='printing'&&d.percent!=null?'<span aria-hidden="true" class="miniTrack"><i style="width:'+d.percent+'%"></i></span>':'';
-  return '<span class="status '+color+' '+(flag||'')+(k==='paused'?' paused':'')+'">'+(flag?'<span aria-hidden="true" class="flag"></span>':'<i></i>')+label+meter+'</span>';
-}
-function linkStatus(d){
-  const link=lost&&!sample?'lost':d.connection;
-  const linked=['live','waiting','stale'].includes(link);
-  const label=link==='stale'?'Data stale':linked?'Connected':(info[link]||info.disconnected)[0];
-  return '<span class="connection '+(linked?'linked':'')+'"><i></i>'+label+'</span>';
+  const link=reporting(d)?linked:category(d)==='offline'?'<span class="connection"><i></i>No reply</span>':'';
+  return '<span class="statuses"><span class="status '+color+' '+(flag||'')+(k==='paused'?' paused':'')+'">'+
+    (flag?'<span aria-hidden="true" class="flag"></span>':'<i></i>')+label+meter+'</span>'+link+'</span>';
 }
 function alertReason(d) {
   const msg=String(d.faultDetail||d.fault||'').split(' · ').slice(d.faultDetail?.includes(' · ')?1:0).join(' · ');
@@ -161,8 +161,11 @@ function finishBoard(all) {
     '<div class="nextJob noEstimate">'+flag+'<b>No estimate yet</b></div>');
   motion?.leader($('finish'),d?.id);
   const running=all.filter(active).length,issues=activeAlerts();
-  const brief=lost&&!sample?'Reconnecting':!dataset().enabled?'Monitoring off':running?running+' active':
-    all.some(t=>!reporting(t)||t.state==='unknown')?'Status incomplete':'No active prints';
+  const counts=[[running,'active'],[all.filter(d=>category(d)==='unknown').length,'waiting for job details'],
+    [all.filter(d=>category(d)==='offline').length,'offline'],
+    [all.filter(d=>['searching','connecting'].includes(key(d))).length,'connecting']];
+  const brief=lost&&!sample?'Reconnecting':!dataset().enabled?'Monitoring off':
+    counts.filter(([n])=>n).map(([n,label])=>n+' '+label).join(' · ')||'No active prints';
   update($('floating'),'<b>'+esc(brief)+'</b>'+
     (d?'<span>Next · '+esc(d.name)+' · '+esc(timeLabel(leader.at))+'</span>':'')+
     (issues.length?'<span class="saverAlert">'+issues.length+' need attention</span>':'')+
@@ -224,21 +227,35 @@ function printImage(d) {
 }
 function getHint(d) {
   const k=key(d);
-  return ({unknown:'Listening for updates',saved:'Monitoring is off',waiting:'Waiting for a report',searching:'Looking on your network',connecting:'Verifying connection',stale:'Last report '+ageText(d.age),disconnected:d.reason||'Connection interrupted',unseen:'No reply yet',lost:'Dashboard server unavailable',idle:'No active print',finished:'Print complete',preparing:'Getting started',failed:'Check Bambu Handy',paused:'Check Bambu Handy'})[k]||'Awaiting job details';
+  return ({unknown:'Waiting for job details',saved:'Monitoring is off',waiting:'Waiting for the first update',
+    searching:'Looking for this printer',connecting:'Checking the connection',stale:'Last update · '+ageText(d.age),
+    disconnected:d.reason||'Check power and Wi-Fi',unseen:'Check power and Wi-Fi',lost:'Waiting for the dashboard',
+    idle:'No active print',finished:'Print complete',preparing:'Getting started',failed:'Check Bambu Handy',paused:'Check Bambu Handy'})[k]||'Waiting for job details';
+}
+function explanation(d){
+  const k=key(d);
+  if(k==='idle')return 'New jobs appear here automatically.';
+  if(k==='stale')return 'The printer is connected. Its last update is too old to show what it’s doing now.';
+  if(category(d)==='unknown')return 'The printer is connected. We don’t know yet if it’s printing. This page updates automatically.';
+  if(category(d)==='offline')return 'Print Circuit can’t reach this printer. Make sure it’s on and connected to your network.';
+  if(k==='saved')return 'Start monitoring to see temperatures and print progress.';
+  if(k==='lost')return 'This screen lost touch with Print Circuit. It will reconnect automatically.';
+  return 'Print Circuit will show the printer here as soon as it connects.';
 }
 function matches(d,f){
   const k=key(d);
-  return f==='all'||(f==='attention'?needs(d):f==='printing'?['printing','preparing'].includes(k):f==='other'?!['printing','paused','failed','idle','finished','preparing'].includes(k):k===f);
+  return f==='all'||(f==='attention'?needs(d):f==='printing'?['printing','preparing'].includes(k):
+    f==='connecting'?['searching','connecting'].includes(k):category(d)===f);
 }
 function searched(){
   const query=$('search').value.trim();
   const all=customOrder.sort(visible());
-  return query?all.filter(d=>window.CircuitSearch.matches(lost&&!sample?{...d,state:'unknown',connection:'disconnected',job:null,units:[],fault:null,faultDetail:null}:d,query)):all;
+  return query?all.filter(d=>window.CircuitSearch.matches(lost&&!sample?{...d,connection:'lost'}:d,query)):all;
 }
 function sorted(results=searched()){
   const order=$('order').value;
   const arr=results.filter(d=>matches(d,filter));
-  const rank=d=>needs(d)?0:active(d)?1:reporting(d)?2:3;
+  const rank=d=>needs(d)?0:active(d)?1:category(d)==='unknown'?3:reporting(d)?2:category(d)==='offline'?5:4;
   const eta=finishTime;
   return arr.sort((a,b)=>order==='status'?rank(a)-rank(b):order==='soon'?eta(a)-eta(b):['name','model'].includes(order)?a[order].localeCompare(b[order],undefined,{numeric:true}):0);
 }
@@ -263,7 +280,7 @@ function progress(d){
 function metric(d) {
   const k=key(d),job=active(d)||k==='finished'||k==='failed'||partial(d);
   const pct=job&&d.percent!=null?'<strong>'+Math.round(d.percent)+'<em>%</em></strong>':'';
-  const main=pct||'<strong class="text">'+esc(({idle:'Standby',finished:'Complete',paused:'Paused',failed:'Stopped',preparing:'Preparing',printing:'Printing',unknown:'Listening',stale:'Stale',waiting:'Syncing',saved:'Saved',searching:'Searching',connecting:'Connecting'})[k]||'No signal')+'</strong>';
+  const main=pct||'<strong class="text">'+esc(({idle:'Standby',finished:'Complete',paused:'Paused',failed:'Stopped',preparing:'Preparing',printing:'Printing',unknown:'Listening',stale:'Update overdue',waiting:'Waiting',saved:'Saved',searching:'Searching',connecting:'Connecting',lost:'Reconnecting'})[k]||'No signal')+'</strong>';
   const layer=job&&d.layer!=null?part('layer','Layer '+d.layer+(d.layers!=null?' / '+d.layers:'')):'';
   let sub=job&&d.minutes!=null&&k!=='finished'&&k!=='failed'?part('clock',esc(shortTime(d.minutes))+' left','lefttime'):k==='finished'?part('done','Print complete','done'):'';
   if (!sub&&!layer && !d.fault) sub='<span class="hint">'+esc(getHint(d))+'</span>';
@@ -279,7 +296,7 @@ function metric(d) {
     (name?part('cube',esc(name),'filename'):'')+'</span>'+(job?progress(d):'<span class="track off"></span>');
 }
 function card(d) {
-  const k=key(d), tone=info[k]?.[1]||'muted';
+  const k=key(d), tone=tones[k]||'muted';
   let footer='';
   if(reporting(d)){
     if(d.nozzle?.current!=null)footer+=nozzleBadge(d);
@@ -287,7 +304,7 @@ function card(d) {
     if(!footer)footer=part('wifi','Receiving updates');
     footer+=filamentStrip(d);
   }else if(k==='saved')footer=part('off','Monitoring off');
-  else footer=part(['waiting','searching','connecting'].includes(k)?'wifi':'off',d.age==null?'No report yet':ageText(d.age));
+  else footer=part(['waiting','stale','searching','connecting'].includes(k)?'wifi':'off',d.age==null?'No update yet':'Last update · '+ageText(d.age));
   const number=String(positions.get(d.id)).padStart(2,'0');
   const badge='<span class="place'+(arranging?' dragHandle':'')+'">'+(arranging?ico('grip'): '')+number+'</span>';
   const place=d.location?'<span class="placeName" title="'+esc(d.location)+'">'+ico('pin',13)+esc(d.location)+'</span>':'';
@@ -295,7 +312,7 @@ function card(d) {
   // In Arrange the whole tile is one movable button, including its warning.
   const outer=arranging?'button':'div',identity=arranging?'span':'button';
   return '<'+outer+' class="card '+tone+(urgent(d)?' flagged':'')+(!rules().allowed(d)?' calm':'')+'" data-id="'+d.id+'">'+edge(d)+badge+'<'+identity+' class="identity"><b>'+esc(d.name)+'</b><span>Bambu Lab '+esc(nameOf(d))+'</span></'+identity+'>'+
-    '<span class="statuses">'+status(d)+linkStatus(d)+'</span><span class="photo">'+printImage(d)+'</span>'+metric(d)+'<span class="foot">'+footer+'</span>'+place+'</'+outer+'>';
+    statuses(d)+'<span class="photo">'+printImage(d)+'</span>'+metric(d)+'<span class="foot">'+footer+'</span>'+place+'</'+outer+'>';
 }
 function edge(d){
   return urgent(d)?'<svg aria-hidden="true" class="issueEdge" width="100%" height="100%"><rect width="100%" height="100%" rx="13" pathLength="100"/></svg>':'';
@@ -339,7 +356,10 @@ function renderOverview(){
   positions=new Map(all.map((d,i)=>[d.id,i+1]));
   $('arrange').disabled=all.length<2;
   $('arrangeBar').hidden=!arranging;
-  const categories=[['all','All printers',''],['printing','Printing','green'],['attention','Attention','amber'],['finished','Finished','blue'],['idle','Idle','muted'],['other','Incomplete','muted']];
+  const categories=[['all','All printers',''],['printing','Printing','green'],['attention','Attention','amber'],['finished','Finished','blue'],['idle','Idle','muted'],['unknown','Job unknown','mint'],['offline','Offline','muted']];
+  for(const id of ['connecting','saved','lost']){
+    if(filter===id||all.some(d=>matches(d,id)))categories.push([id,printerStatus.label(id),'muted']);
+  }
   const results=searched();
   const options=[];
   update($('filters'),categories.map(([id,title,c])=>{
@@ -445,7 +465,7 @@ function heat(d,id,label) {
 }
 function warningPanel(d,ctx){
   if(!needs(d))return '';
-  const entries=d.issues?.length?d.issues:[{label:d.fault||info[key(d)][0],detail:d.faultDetail||''}];
+  const entries=d.issues?.length?d.issues:[{label:d.fault||printerStatus.label(key(d)),detail:d.faultDetail||''}];
   return '<div class="warning '+(advisory(d)?'advice':'')+'">'+ico('warn',22)+'<div class="warningList">'+entries.map(issue=>{
     const label=issue.label;
     const message=issue.detail?.startsWith(label+' · ')?issue.detail.slice(label.length+3):issue.detail;
@@ -468,14 +488,14 @@ function renderDetail(d) {
   const jobPanel=job?'<div class="jobname">'+ico('cube',20)+esc(d.job||'Job name pending')+'</div><div class="bigPct"><strong>'+(d.percent!=null?Math.round(d.percent)+'<em>%</em>':'—')+'</strong>'+
     ((active(d)||partial(d))&&d.minutes!=null?part('clock',esc(shortTime(d.minutes))+' left'):k==='finished'?part('done','Print complete'):'')+'</div>'+progress(d)+
     '<div class="numbers">'+num('Layer',d.layer!=null?d.layer+(d.layers!=null?' / '+d.layers:''):'—')+num('Est. finish',when||'—')+num('Speed',esc(d.speed||'—'))+'</div>':
-    '<div class="nojob">'+ico(valid?'cube':'off',34)+'<h2>'+esc(getHint(d))+'</h2><p>'+esc(k==='idle'?'New jobs appear here automatically.':valid||k==='waiting'?'Job status is unknown. This printer may send only changes while Print Circuit is listening.':k==='unseen'?'Check that the printer is on and connected to the same network. Leave Bambu Studio open. Print Circuit will keep looking.':k==='saved'?'Start monitoring to see temperatures and print progress.':'Check the network connection. Print Circuit will keep trying.')+'</p></div>';
+    '<div class="nojob">'+ico(category(d)==='unknown'?'wifi':valid?'cube':'off',34)+'<h2>'+esc(getHint(d))+'</h2><p>'+esc(explanation(d))+'</p></div>';
   const detail='<div class="backrow">'+action('back',ico('arrow')+'All printers','link')+'<div>'+iconButton('prev','left','Previous printer')+iconButton('next','right','Next printer')+'</div></div>'+
    '<div class="detailHead"><div><h1>'+esc(d.name)+'</h1><p>Bambu Lab '+esc(nameOf(d))+' · '+(sample?'Sample data':valid?'Last reading · '+ageText(d.age):esc(getHint(d)))+'</p>'+
    (actual?.owner&&!sample?action('location',ico('pin',15)+esc(d.location||'Add location'),'link locationBtn'):d.location?part('pin',esc(d.location)):'')+
-   '</div><div class="statuses">'+status(d)+linkStatus(d)+'</div></div>'+
+   '</div>'+statuses(d)+'</div>'+
    warningPanel(d,ctx)+
-   (partial(d)?'<div class="partialNote">'+ico('wifi')+'Job status unknown. Only changes received since connecting are shown.</div>':'')+
-   '<div class="detailGrid '+(info[k]?.[1]||'muted')+'"><section class="panel scene"><div class="photo">'+printImage(d)+'</div><div class="heats">'+heat(d,'nozzle','Nozzle'+(d.tool?' · '+esc(d.tool):''))+heat(d,'bed','Bed')+heat(d,'chamber','Chamber')+'</div></section>'+
+   (partial(d)?'<div class="partialNote">'+ico('wifi')+'The printer is connected. It sent some details, but we don’t know if it’s printing now.</div>':'')+
+   '<div class="detailGrid '+(tones[k]||'muted')+'"><section class="panel scene"><div class="photo">'+printImage(d)+'</div><div class="heats">'+heat(d,'nozzle','Nozzle'+(d.tool?' · '+esc(d.tool):''))+heat(d,'bed','Bed')+heat(d,'chamber','Chamber')+'</div></section>'+
    '<section class="panel jobPanel">'+edge(d)+'<h3>Print status</h3>'+jobPanel+nozzlePanel(d)+
    (valid&&inUse?'<div class="activeFil"><span>Active filament</span><b><i style="--fil:'+slotColor(inUse)+'"></i>'+esc((d.units||[]).find(u=>u.slots.includes(inUse)).name)+' · Slot '+inUse.number+' · '+esc(inUse.material||'Unknown')+'</b></div>':'')+'</section></div>'+
    extra+(valid&&d.units?.length?'<div class="allams">'+d.units.map((u,i)=>ams(u,i,d,ctx)).join('')+'</div>':'')+
@@ -497,7 +517,7 @@ function renderDetail(d) {
 function render(){
   const data=dataset();
   if(!data)return;
-  const all=visible(), live=all.filter(d=>['live','waiting','stale'].includes(d.connection)).length;
+  const all=visible(), live=all.filter(printerStatus.connected).length;
   hotends=window.CircuitHeat?.observe(lost&&!sample?[]:all,sample)||new Map();
   rules().observe(all);
   const pick=all.find(d=>d.id===selection);
@@ -620,7 +640,7 @@ async function copyConnectionReport(){
   const report=connectionReport();
   if(!report)return;
   const result=$('checkResult'),fallback=$('checkFallback');
-  const text=['Print Circuit 0.2.10 · '+report.title,addressSummary(report),report.advice,...report.lines,
+  const text=['Print Circuit 0.2.11 · '+report.title,addressSummary(report),report.advice,...report.lines,
     ...report.rows.map(r=>r.label+' — '+r.state+' · '+r.detail)].join('\n');
   fallback.hidden=true;
   try{

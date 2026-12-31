@@ -10,6 +10,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private let output = Pipe()
     private var ready = false
     private var closing = false
+    private let serverExited = DispatchSemaphore(value: 0)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let bar = NSMenu()
@@ -31,12 +32,18 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let data = home.appendingPathComponent("Library/Application Support/Print Circuit")
         server.executableURL = contents.appendingPathComponent("MacOS/node")
         server.currentDirectoryURL = folder
-        server.arguments = ["server.mjs", "--browser", "--parent-pipe"] + (testing ? [] : ["--monitor"])
+        var arguments = ["server.mjs", "--browser", "--parent-pipe"]
+        if !testing {
+            arguments.append("--private-host")
+            if !CommandLine.arguments.contains("--library-only") { arguments.append("--monitor") }
+        }
+        server.arguments = arguments
         server.environment = ["HOME": home.path, "PRINT_CIRCUIT_DATA": data.path, "PATH": "/usr/bin:/bin",
                               "TMPDIR": files.temporaryDirectory.path]
         server.standardInput = input
         server.standardOutput = output
         server.terminationHandler = { process in
+            self.serverExited.signal()
             DispatchQueue.main.async {
                 if self.closing { return }
                 if process.terminationStatus == 0 && self.ready {
@@ -91,8 +98,16 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        let normal = ready && !closing
         closing = true
-        input.fileHandleForWriting.closeFile()
+        guard server.isRunning else { return }
+        if normal {
+            try? input.fileHandleForWriting.write(contentsOf: Data("quit\n".utf8))
+        }
+        try? input.fileHandleForWriting.close()
+        // This signal comes directly from the child termination handler.
+        // The main queue may already be draining its final Quit event.
+        if normal && serverExited.wait(timeout: .now() + 14) == .success { return }
         if server.isRunning { server.terminate() }
     }
 

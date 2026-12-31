@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {createOwnerAuth} from './owner-auth.mjs';
 import {createDeviceTrust} from './owner-devices.mjs';
 
-const assets=new Set(['mobile.js','mobile.css','mobile.webmanifest','mobile-sw.js','owner-device.js',
+const assets=new Set(['mobile.js','mobile.css','mobile.webmanifest','mobile-sw.js','owner-device.js','printer-status.js',
   'mobile-192.png','mobile-512.png','mobile-maskable.png','mark.svg','model-sync.js','models.js','models.css',
   'model-surface.js','model-viewer.js','slice-viewer.js','slice-viewer.css','slicing.js','slicing.css','print-review.js','print-review.css',
   'production.css','production.js','production-insights.css','production-insights.js']);
@@ -42,14 +42,22 @@ function protect(res) {
 
 // Separate listener with exactly one Tailscale Serve origin. Nothing falls
 // through to the host API, admin tools, Studio artwork or paired-screen code.
-export function mobileGateway({plan,alive,instance,snapshot,models,send,json}) {
+export function mobileGateway({plan,alive,instance,snapshot,models,send,json,grants}) {
   const auth=createOwnerAuth(plan,alive);
-  const trust=createDeviceTrust({origin:plan.origin,auth});
+  const trust=createDeviceTrust({origin:plan.origin,auth,grants});
   async function request(req,res) {
     protect(res);
     const reply=(status,body={})=>send(res,status,body);
     try {
-      if (!alive() || !auth.accepts(req)) return reply(403);
+      if (!alive()) return reply(403);
+      if (!auth.accepts(req)) {
+        if (!auth.externalDocument(req)) return reply(403);
+        // This is still a denial. No app, session, dynamic values or automatic
+        // navigation. The user can request / again with normal origin checks.
+        res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; "+
+          "base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+        return send(res,403,readFileSync(new URL('./public/private-link.html',import.meta.url)),mime.html);
+      }
       const path=req.url;
       if (req.method==='GET' && !path.startsWith('/api/')) {
         if (path!=='/' && !assets.has(path.slice(1))) return reply(404);
@@ -99,7 +107,7 @@ export function mobileGateway({plan,alive,instance,snapshot,models,send,json}) {
   server.maxHeadersCount=0;
   server.maxConnections=36;
   server.setTimeout(120000);
-  return {server,code:auth.issue,revoke:trust.revoke,
+  return {server,code:auth.issue,revoke:trust.revoke,grants:trust.grants,
     info:()=>({...auth.info(),remembered:trust.count()}),
     deny() {
       trust.revoke();

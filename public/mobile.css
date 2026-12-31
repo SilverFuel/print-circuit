@@ -105,7 +105,9 @@ nav button[aria-current]::before{content:"";position:absolute;inset:-1px auto au
 .printer.finished progress::-moz-progress-bar{background:repeating-conic-gradient(#eac36a 0 25%,#493919 0 50%) 0 0 / 8px 8px}
 .printer.failed{--tone:#ff999c}
 .printer.paused,.printer.stale{--tone:#ffca8a}
-.printer-title{align-items:flex-start;margin-bottom:16px}
+.printer-title{align-items:flex-start;flex-wrap:wrap;margin-bottom:16px}
+.printer-title>div{min-width:0;max-width:100%}
+.printer:is(.unknown,.waiting,.stale) .state::before{background:var(--mint)}
 .printer p{margin-top:3px}
 .state{display:inline-flex;align-items:center;gap:7px;flex:none;padding:6px 10px;border-radius:9px;color:var(--tone);
   background:color-mix(in srgb,var(--tone) 10%,transparent);font-size:13px;line-height:1.35;font-weight:570}
