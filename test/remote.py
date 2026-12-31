@@ -51,8 +51,13 @@ def host(printing=False, *, restartable=False):
                 desktop, proxy = map(int, process.stdout.readline().split())
                 endpoints = f'http://127.0.0.1:{desktop}', f'http://127.0.0.1:{proxy}', pin
                 if restartable:
-                    def restart():
+                    def restart(*, interrupted=False):
                         import select
+                        if interrupted:
+                            from uuid import uuid4
+                            saved = Path(folder, 'access.local')
+                            saved.mkdir(mode=0o700)
+                            (saved / f'{uuid4()}.tmp').touch(mode=0o600)
                         process.stdin.write('restart\n')
                         process.stdin.flush()
                         if not select.select([process.stdout], [], [], 12)[0]:

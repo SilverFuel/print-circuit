@@ -1,7 +1,7 @@
 // Isolated host lifetimes, real loopback handlers, synthetic private identity.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,sign} from 'node:crypto';
+import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 import {chmodSync,existsSync,linkSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,
   symlinkSync,writeFileSync} from 'node:fs';
 import {request} from 'node:http';
@@ -198,6 +198,51 @@ localTest('restore rejects stale, corrupt, unexpected, broadly readable or linke
     assert(state.error);
     assert.equal(a.transport.reads,0);
     assert.equal(a.transport.opens,0);
+    await a.app.close();
+  }
+});
+
+localTest('the owner can recover from a partial file or both links of an interrupted save',async t=>{
+  const r=room(t);
+  for (const phase of ['partial','linked','corrupt']) {
+    r.store.prepare();
+    const temp=join(r.dir,randomUUID()+'.tmp');
+    if (phase==='linked') {
+      r.store.save(plan,Date.now(),[]);
+      linkSync(r.file,temp);
+    } else writeFileSync(phase==='partial'?temp:r.file,'{',{mode:0o600});
+    const a=await r.launch();
+    assert.equal((await a.ready()).blocked,true);
+    assert.equal(a.transport.reads,0);
+    assert.equal((await a.control('discard',{confirmed:true})).state,'off');
+    assert(!existsSync(temp) && !existsSync(r.file));
+    assert.equal(a.transport.reads,0);
+    assert.equal((await a.start()).remembered,0);
+    await a.control('stop');
+    await a.app.close();
+  }
+});
+
+localTest('discard never removes unexpected files, symlinks, external links or unsafe storage',async t=>{
+  const r=room(t),outside=join(r.root,'untouched');
+  writeFileSync(outside,'safe',{mode:0o600});
+  for (const phase of ['unknown','symlink','external','permissions','directory']) {
+    rmSync(r.dir,{recursive:true,force:true});
+    r.store.prepare();
+    const temp=join(r.dir,phase==='unknown'?'unrelated.tmp':randomUUID()+'.tmp');
+    if (phase==='unknown') writeFileSync(r.file,'{',{mode:0o600});
+    if (phase==='symlink') symlinkSync(outside,temp);
+    else if (phase==='external') linkSync(outside,temp);
+    else if (phase==='directory') mkdirSync(temp,{mode:0o700});
+    else writeFileSync(temp,'x',{mode:phase==='permissions'?0o644:0o600});
+    if (phase==='permissions') chmodSync(temp,0o644);
+    const a=await r.launch();
+    await a.control('discard',{confirmed:true},409);
+    assert.equal((await a.ready()).blocked,true);
+    assert.equal(a.transport.reads,0);
+    assert(existsSync(temp));
+    if (phase==='unknown') assert(existsSync(r.file));
+    assert.equal(readFileSync(outside,'utf8'),'safe');
     await a.app.close();
   }
 });

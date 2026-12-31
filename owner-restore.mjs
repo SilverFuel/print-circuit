@@ -75,6 +75,35 @@ export function ownerRestore(root) {
     check(!readdirSync(directory).length);
     syncFolder();
   }
+  // Only after the local owner confirms a failed restore. A crash can
+  // leave the temporary file, or both names for the same completed write.
+  function discard() {
+    if (!folder()) return;
+    const paths=readdirSync(directory).map(name=>{
+      const path=join(directory,name);
+      check(path===file || /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/.test(name));
+      return path;
+    });
+    if (!paths.length) return syncFolder();
+    check(paths.length===1 || paths.length===2 && paths.includes(file));
+    const info=stat(paths[0]);
+    const matches=(path,links)=>{
+      const entry=stat(path);
+      check(entry?.isFile() && entry.uid===uid && (entry.mode&0o777)===0o600 &&
+        entry.dev===info.dev && entry.ino===info.ino && entry.nlink===links);
+    };
+    for (const path of paths) matches(path,paths.length);
+    // Remove the resumable name first. A second interruption must never
+    // leave only a valid registration for the next launch to consume.
+    if (paths[1]===file) paths.reverse();
+    for (const [i,path] of paths.entries()) {
+      check(folder());
+      matches(path,paths.length-i);
+      unlinkSync(path);
+      syncFolder();
+    }
+    check(!readdirSync(directory).length);
+  }
   function save(plan,approved,grants) {
     const {hostname,login,node,port}=plan;
     const record=validate({version:1,hostname,login,node,port,approved,saved:Date.now(),grants});
@@ -90,5 +119,5 @@ export function ownerRestore(root) {
     } finally {unlinkSync(temp);}
     syncFolder();
   }
-  return {take,prepare,save};
+  return {take,prepare,save,discard};
 }

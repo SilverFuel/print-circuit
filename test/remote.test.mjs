@@ -45,9 +45,9 @@ async function until(read,done) {
   assert.fail('Timed out waiting for fixture');
 }
 
-async function setup(t,idle,options) {
+async function setup(t,idle,options,store) {
   const folder=mkdtempSync(join(tmpdir(),'Print Circuit remote '));
-  const transport=transportFixture(),app=hostFixture(folder,transport,idle,options);
+  const transport=transportFixture(),app=hostFixture(folder,transport,idle,options,store);
   t.after(async()=>{
     await app.close();
     rmSync(folder,{recursive:true,force:true});
@@ -76,6 +76,32 @@ async function setup(t,idle,options) {
   }
   return {app,transport,port,folder,control,model,start,phone,enroll,desktop};
 }
+
+test('only the local owner can explicitly forget a failed restore, without opening a route',async t=>{
+  let attempts=0;
+  const {transport,control,start}=await setup(t,0,{},{
+    take(){throw Error('Incomplete save');},
+    discard(){if (++attempts===1) throw Error('Unsafe storage');}
+  });
+  assert.equal((await ok(control('status'))).blocked,true);
+  assert.equal((await control('inspect')).status,409);
+  assert.equal((await ok(control('stop'))).blocked,true);
+  const confirm={confirmed:true};
+  for (const data of [{},{confirmed:false},{confirmed:1},{...confirm,port:8444}])
+    assert.equal((await control('discard',data)).status,400);
+  for (const extra of [{origin},{'x-printroom-instance':'old'},{'x-screen':'paired'},{'x-forwarded-for':'127.0.0.1'}])
+    assert.equal((await control('discard',confirm,extra)).status,403);
+  assert.equal(attempts,0);
+  assert.equal((await control('discard',confirm)).status,409);
+  assert.equal((await control('inspect')).status,409);
+  assert.deepEqual(await ok(control('discard',confirm)),{state:'off',error:''});
+  assert.equal(transport.reads,0);
+  assert.equal(transport.opens,0);
+  assert.equal((await control('discard',confirm)).status,409);
+  assert.equal((await start()).remembered,0);
+  assert.equal((await control('discard',confirm)).status,409);
+  assert.equal(attempts,2);
+});
 
 test('private access is inert by default and only a direct dashboard can review and approve a port',async t=>{
   const {transport,control,port,folder,desktop}=await setup(t);
@@ -130,6 +156,7 @@ test('the dedicated gateway admits only the owner and exposes a bounded app and 
   assert.equal((await phone('/api/enroll',{code})).status,401);
   assert.equal((await phone('/api/session',undefined,{cookie})).status,401);
   assert.equal((await phone('/api/session',undefined,headers)).status,200);
+  assert.equal((await phone('/api/remote/discard',{confirmed:true},headers)).status,403);
   assert.equal((await phone('/api/models',undefined,{...headers,'x-printroom-instance':'old'})).status,403);
   for (const path of ['/api/state','/api/settings','/api/window','/api/share','/api/remote/code',
     '/api/models/index','/api/models/check','/api/models/recover','/api/models/slice-print','/api/address','/api/pair'])

@@ -76,7 +76,11 @@
       current=r;
       discard();
       let body;
-      if (r.state==='off') {
+      if (r.state==='off' && r.blocked) {
+        body=status('Private access needs a reset','Forget the saved connection, then check Tailscale and pair your devices again. Your models and printer settings stay on this Mac.')+
+          '<div class="ra-actions">'+button('discard','Reset saved access','ra-danger')+'</div>'+
+          '<div class="ra-confirm" hidden></div>';
+      } else if (r.state==='off') {
         body=status('Phone access is off','Connect privately to this computer through Tailscale.')+
           '<ol class="ra-steps"><li><b>Connect both devices</b><p>Sign in to Tailscale on this computer and your phone with the same personal account.</p></li>'+
           '<li><b>Check your private address</b><p>Print Circuit checks your account, HTTPS and free Serve ports. This check makes no changes.</p></li>'+
@@ -129,10 +133,12 @@
     function confirm(action) {
       const box=q('.ra-confirm');
       box.hidden=false;
-      box.innerHTML='<p>'+(action==='revoke'?'Sign out and forget all devices? The private address will stay on.':
+      box.innerHTML='<p>'+(action==='discard'?'Forget all saved devices? Private access will stay off until you start it again.':
+        action==='revoke'?'Sign out and forget all devices? The private address will stay on.':
         current?.restore===true?'Stop private access, turn off restore and forget all devices? Queued slices will continue.':
         'Close the private address, sign out all devices and remove their access? Queued slices will continue.')+'</p>'+
-        '<div class="ra-actions">'+button('dismiss','Cancel')+button('yes-'+action,action==='revoke'?'Revoke all access':'Stop and forget','ra-danger')+'</div>';
+        '<div class="ra-actions">'+button('dismiss','Cancel')+button('yes-'+action,
+          action==='discard'?'Forget saved devices':action==='revoke'?'Revoke all access':'Stop and forget','ra-danger')+'</div>';
       box.querySelector('button').focus();
     }
     async function run(action,data={},background=false) {
@@ -177,7 +183,9 @@
           const {code,expires,...state}=result;
           draw(state);
           showCode({code,expires});
-        } else if (!(background && result.state==='off' && current?.state==='off' && result.error===current.error)) draw(result);
+        } else if (!(background && result.state==='off' && current?.state==='off' && result.error===current.error &&
+            result.blocked===current.blocked)) draw(result);
+        if (action==='discard') message('Saved access reset. Check Tailscale to start again.');
         if (action==='revoke') {
           q('.ra-confirm').hidden=true;
           message('All devices signed out. Create a code to enroll again.');
@@ -223,8 +231,9 @@
         if (current.restoreAvailable===true && q('#ra-restore')?.checked) options.restore=true;
         run('start',options);
       } else if (action==='stop' && !q('.ra-confirm')) run('stop');
-      else if (['stop','revoke'].includes(action)) confirm(action);
+      else if (['stop','revoke','discard'].includes(action)) confirm(action);
       else if (action==='dismiss') q('.ra-confirm').hidden=true;
+      else if (action==='yes-discard') run('discard',{confirmed:true});
       else if (action.startsWith('yes-')) run(action.slice(4));
       else run(action);
     });

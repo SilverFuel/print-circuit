@@ -69,7 +69,18 @@ def check(browser, client, origin, proxy, restart):
         expect(control('code')).to_have_text('Create code')
 
     try:
+        restart(interrupted=True)
         board = panel()
+        expect(board.locator('.ra-status')).to_contain_text('Private access needs a reset')
+        expect(control('inspect')).to_have_count(0)
+        control('discard').click()
+        control('dismiss').click()
+        expect(control('yes-discard')).to_be_hidden()
+        control('discard').click()
+        with board.expect_request('**/api/remote/discard') as sent:
+            control('yes-discard').click()
+        assert sent.value.post_data_json == {'confirmed': True}
+        expect(board.locator('.ra-message')).to_contain_text('Saved access reset')
         review()
         start()
         board = panel(reopen=True)

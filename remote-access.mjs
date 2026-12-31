@@ -14,7 +14,7 @@ const storageError='Couldn’t verify saved access on this computer. Private acc
 const requireAccess=(ok,message=changed)=>{if (!ok) throw new AccessError(message);};
 const exact=(data,fields)=>data && typeof data==='object' && !Array.isArray(data) &&
   Object.keys(data).length===fields.length && fields.every(k=>Object.hasOwn(data,k));
-const actions=new Set(['status','inspect','start','code','revoke','stop']);
+const actions=new Set(['status','inspect','start','code','revoke','stop','discard']);
 const controlHeaders=['host','origin','x-printroom','x-printroom-instance','content-type'];
 
 export function remoteAccess({transport=tailscale,onActivity,listen,restoreStore,verifyEvery=30000,...services}) {
@@ -27,7 +27,7 @@ export function remoteAccess({transport=tailscale,onActivity,listen,restoreStore
   function status() {
     if (teardown) return {state:'stopping'};
     if (guard) return {state:'guarded',port:guard.plan.port};
-    if (!active) return {state:'off',error};
+    if (!active) return blocked?{state:'off',blocked:true,error:storageError}:{state:'off',error};
     const {plan,gateway,ready}=active;
     const fields={origin:plan.origin,login:plan.login,port:plan.port};
     return ready && live(active)?{state:'on',...fields,...gateway.info(),...(restorable(active)?{restore:true}:{})}:
@@ -196,7 +196,8 @@ export function remoteAccess({transport=tailscale,onActivity,listen,restoreStore
     try {
       const data=await json(req);
       if (closed || !valid()) return send(res,403,{});
-      if (!(action==='start'?exact(data,['ticket','restricted']) ||
+      if (!(action==='discard'?exact(data,['confirmed']) && data.confirmed===true:
+          action==='start'?exact(data,['ticket','restricted']) ||
           exact(data,['ticket','restricted','restore']) && data.restore===true:
           exact(data,[]) || action==='inspect' && exact(data,['port']) && Number.isInteger(data.port)))
         return send(res,400,{error:'Check the private access options.'});
@@ -204,6 +205,13 @@ export function remoteAccess({transport=tailscale,onActivity,listen,restoreStore
       if (action==='inspect') result=await inspect(data,valid);
       if (action==='start') result=await start(data,valid);
       if (action==='stop') await stop();
+      if (action==='discard') {
+        requireAccess(blocked && !busy() && !checking && !review);
+        try {restoreStore.discard();}
+        catch {throw new AccessError('Can’t safely clear saved access. Check the access.local folder on this Mac.');}
+        blocked=false;
+        error='';
+      }
       if (action==='revoke') {
         requireAccess(active && live(active));
         active.gateway.revoke();
