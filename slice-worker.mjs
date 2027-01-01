@@ -31,7 +31,7 @@ function perform(op,data) {
   if (op==='@ready') return true;
   if (op==='@inspect-plate') {
     const {id,includeBytes}=data;
-    const job=store.get(id);
+    const job=store.get(id,data.latestOnly);
     requireValue(job.status==='completed','Open a completed slice to review a plate.',409);
     sliceSource(directory,job);
     const hash=bytes=>createHash('sha256').update(bytes).digest('hex');

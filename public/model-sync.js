@@ -125,7 +125,7 @@
     const button=root.contains(focus) && focus.matches('button')?focus:null;
     update();
     if (button && !button.isConnected) {
-      const keys=['ml','record','version','key','sl','slId'];
+      const keys=['ml','record','version','key','section','sl','slId'];
       const target=[...root.querySelectorAll('button:enabled')].find(el=>
         keys.every(k=>el.dataset[k]===button.dataset[k]));
       (target || root.querySelector('[data-sl=refresh],[data-ml=back],input[type=search],[data-sl=back]'))?.focus({preventScroll:true});

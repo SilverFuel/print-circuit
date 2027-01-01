@@ -123,7 +123,10 @@
       if (!surfaces.has(k)) surfaces.set(k,build(items.findIndex(x=>x.id===id),n));
       return surfaces.get(k);
     }
-    const list=filters=>window.CircuitModelQuery.search(items,filters);
+    const list=filters=>window.CircuitModelQuery.search(items.map(row=>{
+      const {info}=view(row.id,row.version);
+      return {...row,dimensions:info.dimensions,mode:info.mode,approximate:!!info.approximation};
+    }),filters);
     const detail=id=>{
       const row=items.find(x=>x.id===id);
       const versions=Array.from({length:row.version},(_,i)=>{

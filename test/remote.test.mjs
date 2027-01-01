@@ -457,7 +457,17 @@ test('production shares only booking and inspection operations with an authentic
     assert.equal((await mobile(op,{...source,ticket,confirmed:true})).status,403);
   }
   assert.deepEqual(await ok(mobile('board')),{enabled:false});
+  const library=(session=headers)=>phone('/api/models/list',{activity:true},session);
+  assert.equal((await ok(library())).activityState.production,'off');
   await ok(model('production-enable',{...source,ticket,confirmed:true}));
+  assert.equal((await library({})).status,401);
+  assert.equal((await library({...headers,'x-printroom-csrf':'invalid'})).status,401);
+  assert.equal((await library({...headers,'x-printroom-instance':'stale'})).status,403);
+  assert.equal((await library({...headers,origin:'http://localhost'})).status,403);
+  assert.equal((await phone('/api/models/library-list',{request:{},token:1},headers)).status,403);
+  const cards=await ok(library());
+  assert.equal(cards.activityState.production,'on');
+  assert(!/private-|rolls|printers|cccccccccc|handoffs|sqlite|1234ABCD/.test(JSON.stringify(cards)));
   for (const op of ['board','feedback','quote','reserve','change']) {
     assert.equal((await mobile(op,{},{})).status,401);
     assert.equal((await mobile(op,{},{...headers,'x-printroom-csrf':'other'})).status,401);
@@ -472,4 +482,5 @@ test('production shares only booking and inspection operations with an authentic
   await ok(phone('/api/logout',{},headers));
   assert.equal((await mobile('board')).status,401);
   assert.equal((await mobile('change')).status,401);
+  assert.equal((await library()).status,401);
 });

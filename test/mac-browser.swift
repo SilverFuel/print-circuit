@@ -29,6 +29,22 @@ let steps = [
           return pixels.some((v,i)=>i%4===3 && v>0) && click('[data-ml=back]');
         })()
         """),
+    ("library view choices", """
+        document.querySelectorAll('[data-ml=layout]').length === 3
+          && document.querySelector('.ml-bounds')?.textContent === '15 × 20 × 0 mm'
+          && click('[data-ml=layout][data-key=list]')
+        """),
+    ("list identifies original", """
+        document.querySelector('.ml-list .ml-extra')?.textContent.includes('triangle.obj')
+          && click('[data-ml=quick-edit]')
+        """),
+    ("cancel quick edit", "document.querySelector('.ml-form [name=title]')?.value === 'triangle' && click('[data-ml=cancel]')"),
+    ("return to list", "document.querySelector('.ml-list .ml-open') && click('[data-ml=layout][data-key=large]')"),
+    ("large preview", """
+        document.querySelector('.ml-view-large canvas[data-ready=true]')
+          && !document.querySelector('[data-ml=repeat]')
+          && click('[data-ml=layout][data-key=grid]')
+        """),
     ("stored thumbnail", "document.querySelector('.ml-card canvas[data-ready=true]') && click('[data-ml=jobs]')"),
     ("private slicing queue", """
         document.querySelector('.sl-empty')?.textContent.includes('No slices yet')

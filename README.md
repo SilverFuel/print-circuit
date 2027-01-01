@@ -87,10 +87,22 @@ Select **Workshop** on your computer. You can try all ten tools with sample data
 1. Open **Workshop → Models** on the computer running Print Circuit. You can do this before connecting a printer. Choose **Create library** once. In the sample room you can explore eight fictional designs without opening the real library.
 2. Choose **Import** or drop up to 50 files onto the library. Review the selection, enter an optional folder such as `Tools/Jigs`, then confirm. Each file can be up to 64 MiB. If an identical original already exists, the result links to its saved version.
 3. Open a card. Drag to orbit, pinch or scroll to zoom, and use two fingers or Shift-drag to pan. Choose a view angle, fit the model or expand the preview. If the file includes several supported plates, pick one to inspect its paths and any estimates recorded by the slicer.
-4. Use **Edit** to rename a model or add tags, a category, a folder, design notes and a preferred setup. Use the star for favorites. **Select → Organize** applies one change across a selection. Search includes previous filenames and version notes. Filter by folder, category, tag or file type.
+4. Choose the pencil to edit a model and go straight back to your results. Add a category, tags, a folder, notes or a preferred setup. Use the star for favorites. **Select → Organize** lets you add or remove tags, change a category or update favorites for up to 100 models across pages.
 5. Choose **New version** to keep a changed file with the same model. Select an earlier entry in **Version history** to preview or download its exact original. **Restore as new version** adds a copy to the history. **Archive model** moves all versions out of the active library. **Unarchive** brings them back.
 
 Supported formats are STL, 3MF, STEP or STP, OBJ, G-code and G-code.3MF. STL and OBJ previews assume millimeters. **STEP previews are approximate** and may show only edges or reference points for complex parts. G-code previews are approximate paths. They never execute a machine instruction. Review the source in your CAD program or slicer before relying on dimensions or estimates.
+
+### Find a model or repeat a job
+
+Open **Workshop → Models** on the computer or **Models** on an enrolled phone.
+
+- Use the three view buttons beside search. **Grid** shows thumbnails and sizes. **List** fits more models on screen. **Large previews** shows full names, original filenames, folders and tags. Check the version number before choosing a file.
+- **Folders** shows the number of models in each folder, including subfolders. Search checks older filenames and version notes too. Choose **Filters** on a computer or **Sort & filter** on a phone to find models missing a preview, category or tags. Tap a filter above the results to remove it.
+- To move models, choose **Select**, pick the models and choose **Move**. Browse the folders, type a new path or select **Unfiled**. Review the destination and the number that will move before confirming. **Open folder** goes to the result. Originals, versions and jobs stay together. Models already there keep their existing modification dates. If someone edited a selected model in the meantime, refresh and select again.
+- For a missing preview, open the model on the host computer and choose **Build preview** or **Rebuild preview**. This keeps the original file and version history.
+- With shared production enabled, **Can repeat** shows models with an eligible passed plate. **Needs a step** explains what to check on the others. Counts include every page of your current search and exclude archived models. Select the same filter again to clear it.
+- Choose **Repeat job** to review a plate. Check the model, quantity, roll, printer, time and rates. **Review booking** checks the cost and schedule on the host. Only confirming **Reserve run** holds stock and time. Every P1S repeat needs fresh owner approval and final confirmation in Studio. H2C stays manual.
+- If the button is missing, open **View job** or **Job history**. Check for a newer slice, pending handoff or rejected parts. Earlier jobs stay with their original version. For a saved slice without a job, use **View slice → Use settings** to prepare another slice.
 
 ### Slice a model locally
 
@@ -123,6 +135,12 @@ Use a [Phase 6 build](docs/phase-6.md) on the computer with your models. Sharing
 4. After cooling and unloading, enter accepted and rejected quantities, actual grams and minutes. Explain any rejects. **Save inspection** deducts usage once, releases the hold and adds a passport. A completion report alone never credits parts.
 5. Open **Production → Insights** to compare yield, waste, time and costs. Reconcile the handoff on the host before repeating. A partial result offers a new slice for the rejected quantity. Every P1S repeat needs fresh approval.
 
+### Check stock and price before booking
+
+- **Stock** shows what is free after other reservations, how much this booking needs and how many complete plates fit at the selected allowance. A short roll shows the missing grams. If another matching roll can cover the plate, check its brand and color before choosing it. Print Circuit keeps the current roll until you switch. It never combines remnants.
+- **Plate estimate** and **Per piece** use the slice, selected roll price and cost rates. The extra stock stays on hold and adds no cost. Zero rates exclude the related expense. If filament pricing is missing or in a different currency, the total stays **Unpriced** and the subtotal excludes filament.
+- **Repeat job** compares the estimate with the recorded cost of the same passed plate. For a retry, the combined estimate includes the last attempt and the new plate for rejected pieces. It is a two-attempt estimate. **Production → Insights** shows recorded results for the entire batch.
+
 ### Protect your models
 
 Open **Storage and backup → Check storage** to test a temporary write and read. The test leaves no sample file. It checks the storage path without validating every design. Another local browser on this computer can see the same saved library.
@@ -136,7 +154,8 @@ Files chosen in Plan stay separate. Models is available on the local owner dashb
 1. On the computer running Print Circuit, choose **Diagnostics** from Workshop, Settings or the first printer setup screen.
 2. Select **Run check**. Print Circuit checks the browser, saved Workshop records, spool calculations, local service, Studio files, stored addresses, discovery and connections. You can leave Bambu Studio open.
 3. Read the summary. **Fixed** means a check recovered. Leave the panel open while printers reconnect and it will confirm when the whole group is back. For other issues, follow the first highlighted step and choose **Run again**.
-4. Check **Printer network** for each printer’s latest Wi-Fi signal, packet loss and disconnects. Select a printer for the last 16 connection events, newest first. Failed attempts and older events that cannot be classified don’t count as disconnects. A drop can show the last Wi-Fi reading from that connection if it arrived within 90 seconds.
+4. In **Printer network**, use **Offline**, **Connecting** or **Job unknown** to see what needs attention. **Job unknown** means the connection works and the job state is missing or delayed. **Recent drops** and **Ping loss** can overlap. These filters read the existing results and start no tests.
+5. Select a printer to see its last report, a scheduled retry if available and up to 16 connection events, newest first. Failed attempts and older events that cannot be classified don’t count as disconnects. A drop can show the last Wi-Fi reading from that connection if it arrived within 90 seconds.
 
 Signal strength comes from normal printer reports. A value closer to zero is stronger. **Last** marks an older reading or a previous connection. Wired printers and printers without a reading have no signal score.
 
@@ -341,7 +360,7 @@ Node tests run offline. The browser checks use sample data and require Python, P
 | `remote-access.mjs`, `tailscale.mjs`, `serve-parent.mjs` | Local owner setup, private HTTPS preflight and foreground process supervision |
 | `mobile-gateway.mjs`, `owner-auth.mjs`, `owner-devices.mjs`, `owner-restore.mjs` | Private access, sessions, device enrollment, revocation and optional Mac restart |
 | `public/remote.*`, `public/access-qr.js`, `public/mobile*`, `public/owner-device.js`, `public/model-sync.js` | Host controls, offline QR rendering, installable owner app and cross-device refresh |
-| `models.mjs`, `catalog.mjs`, `model-service.mjs`, `model-worker.mjs` | Private SQLite originals, catalog, owner checks and bounded worker |
+| `models.mjs`, `catalog.mjs`, `model-service.mjs`, `model-worker.mjs`, `model-activity.mjs` | Private SQLite originals, catalog, owner checks, background work and read-only job summaries |
 | `model-import.mjs`, `model-geometry.mjs`, `model-3mf.mjs`, `model-step.mjs`, `model-gcode.mjs` | File readers, preview geometry and thumbnail generation |
 | `slice-*.mjs`, `model-queue.mjs` | Local presets, mesh preparation, bounded background workers, Studio subprocess, result checks and private slicing store |
 | `public/slicing.*`, `public/slice-viewer.*` | Profile controls, queue, results and interactive layer inspection |

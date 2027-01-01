@@ -93,7 +93,8 @@ export function mobileGateway({plan,alive,instance,snapshot,models,send,json,gra
       if (path==='/api/models' || path.startsWith('/api/models/')) {
         const valid=()=>alive() && !res.destroyed && req.headers['x-printroom-instance']===instance() &&
           !!auth.session(req);
-        const reviewer=(path.startsWith('/api/models/print-') || path.startsWith('/api/models/production-'))?auth.reviewer(req):null;
+        const ownerView=path==='/api/models/list' || path==='/api/models/detail';
+        const reviewer=(ownerView || path.startsWith('/api/models/print-') || path.startsWith('/api/models/production-'))?auth.reviewer(req):null;
         return await models.handle(req,res,{mobileOrigin:plan.origin,reviewer,valid,send,json});
       }
       return reply(403);

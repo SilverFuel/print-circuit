@@ -353,7 +353,32 @@ export function sliceStore(directory) {
         return {jobs,total,offset:start};
       });
     },
-    get(id) { idOf(id); return run('read',db=>get(db,id)); },
+    get(id,latestOnly=false) {
+      idOf(id);
+      return run('read',db=>{
+        const row=get(db,id);
+        // Library repeats must still point at the latest attempt when the
+        // host quotes and reserves. Ordinary history can open older jobs.
+        if (latestOnly) requireValue(db.prepare('SELECT id FROM jobs WHERE model=? AND version=? ORDER BY seq DESC LIMIT 1')
+          .get(row.model,row.version)?.id===id,'A newer slice exists. Return to Models to compare the results.',409);
+        return row;
+      });
+    },
+    // Read the most recent attempt per model version, including failures.
+    // Never open the queue, Bambu Studio or a result BLOB to draw a card.
+    latest() {
+      return run('read',db=>{
+        const rows=[];
+        if (db) for (const entry of db.prepare('SELECT * FROM jobs WHERE seq IN '+
+            '(SELECT max(seq) FROM jobs GROUP BY model,version)').iterate()) {
+          const {id,model,version,sourceHash,status,sha256,settings,warnings,info}=job(entry);
+          rows.push({id,model,version,sourceHash,status,sha256,warnings:warnings.length,
+            printer:settings.machine?.replace(/^Bambu Lab /,'').replace(/ nozzle$/,' mm'),
+            material:settings.filament?.split(' @')[0],grams:info?.grams,seconds:info?.seconds});
+        }
+        return rows;
+      });
+    },
     // A display-only split against the immediately preceding completed
     // slice of this version. Never feed estimates back into print admission.
     detail(id) {

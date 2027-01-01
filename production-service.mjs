@@ -141,10 +141,12 @@ export function productionService(directory,slices,{printSnapshot,now=Date.now},
     requireValue(ctx.valid(),denied,403);
     guard(ctx.stable(),'The library changed. Refresh before continuing.');
   }
-  async function inspect(id,hash,ctx) {
+  async function inspect(id,hash,ctx,libraryRevision) {
     requireValue(uuid(id) && typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash));
-    const verified=await slices.inspectPlate(id,false,ctx.valid);
+    const verified=await slices.inspectPlate(id,false,ctx.valid,libraryRevision!==undefined);
     checked(ctx);
+    if (libraryRevision!==undefined) guard(verified.revision===libraryRevision,
+      'The model changed. Return to Models and check the version before repeating.');
     guard(verified.job.sha256===hash,'This is a different slice. Reopen the result and review its settings.');
     return plateOf(verified);
   }
@@ -174,14 +176,23 @@ export function productionService(directory,slices,{printSnapshot,now=Date.now},
       return {...projections(plate?current():state,printSnapshot(),printing,plate),plate,now:now()};
     }
     if (op==='production-quote' || op==='production-reserve') {
-      fields(data,['revision','job','sha256','printer','plan','confirmed','replaces']);
+      fields(data,['revision','job','sha256','printer','plan','confirmed','replaces','libraryRevision']);
       const write=op==='production-reserve';
       requireValue(typeof data.printer==='string' && (write?data.confirmed===true:data.confirmed===undefined) &&
         Number.isSafeInteger(data.revision) && data.revision>0);
-      const plate=await inspect(data.job,data.sha256,ctx);
+      const fromLibrary=data.libraryRevision!==undefined;
+      if (fromLibrary) requireValue(Number.isSafeInteger(data.libraryRevision) && data.libraryRevision>0 &&
+        uuid(data.plan?.repeatOf) && data.replaces===undefined);
+      const plate=await inspect(data.job,data.sha256,ctx,data.libraryRevision);
       const snapshot=printSnapshot(),printer=printerFor(snapshot,data.printer,plate.printerModel);
       guard(!printing.hold(plate.job),'Check the previous handoff on this slice before booking a new run.');
       const prepare=state=>{
+        if (fromLibrary) {
+          const prior=state.runs.find(r=>r.id===data.plan.repeatOf);
+          guard(prior?.status==='passed' && !state.runs.some(r=>isOpen(r) &&
+            r.plate.model===plate.model && r.plate.version===plate.version),
+            'Check the latest job for this version in Models before repeating.');
+        }
         // Replacing a reservation is one transaction. If the new slot,
         // stock or slice fails, the old booking survives unchanged.
         let original;

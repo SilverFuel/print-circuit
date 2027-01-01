@@ -10,6 +10,8 @@ Run `python -B test/printer-status.py chrome firefox webkit` to check six connec
 
 Run `python -B test/models.py` with Node.js 24 or newer on the path. This integration test starts a temporary loopback server with an empty printer list and no printer transport. It exercises a real disposable SQLite library and two browser profiles. Coverage includes uploads, drag and drop, invalid files, duplicates, thumbnails, 3D controls and focus, expanded STEP warnings, search, bulk edits across pages, conflicting edits, restore, archive, byte-exact downloads, queue delays and recovery. It also checks touch targets, More and Escape, and that sample mode stays isolated. Only the temporary server can receive browser requests. The test folder is removed on exit. Use `python -B test/models.py chrome firefox webkit` to exercise all three engines after the installs below.
 
+Run `python -B test/library.py` for the local dashboard and the private phone app in two temporary browser profiles. This checks all three views from 320 to 1280 pixels wide, long names, dimensions, touch targets, quick edits, nested folder picking, mixed move previews, explicit Unfiled moves, tag removal and slice reuse without a new job. It uses the same isolated HTTPS setup as the phone tests below.
+
 ### Slicing and saved profiles
 
 Run `python -B test/slicing.py` or `python -B test/slicing.py chrome firefox webkit`. This uses a disposable owner service, synthetic system presets and a test runner that produces a small fixture archive. It checks profile and printer changes, touch and keyboard controls, cancellation, navigation while work is active, reopening results, both downloads, responsive layouts, unavailable Studio and missing preview data. The test allows requests only to its own loopback server. The [optional real export check](../docs/phase-3.md#verification) is separate.
@@ -34,9 +36,11 @@ Run `python -B test/printing.py` for Chrome or `python -B test/printing.py chrom
 
 ### Production and shared Workshop
 
+The booking checks cover repeat counts and filters before and after inspection and release, comparing recorded and planned costs, unpriced rolls, short stock, an explicit switch to a different roll and replacement holds. The diagnostics checks in `test/diagnostics.py` cover live filters, delayed job reports, missed pings on connected printers, hidden entries and monitoring off. Filtering must make no diagnostic requests.
+
 Use `python -B test/production.py chrome firefox webkit` and `python -B test/production-workshop.py chrome firefox webkit`. Both use the private fixtures above. The first enrolls a phone, creates a ten-piece booking from a library version, checks the printed roll code, approves and hands off to a file reader, inspects six accepted pieces and records a fix. It then reslices four, confirms fresh approval and verifies ten credited across two inspections. The second keeps two host tabs open through a conflicting price edit, both backup paths, comparison, plate replacement, cancellation and a manually handled H2C plate. Both also run with Chrome alone when no argument is given.
 
-Run `node --test test/production*.test.mjs` for independent reservation, accounting, reporting, storage and handoff checks. The [production guide](../docs/phase-6.md#verification) maps the ten acceptance cases. The Mac package test uses native WebKit and a private temporary home to confirm opt-in, an empty schedule and empty insights.
+The production browser test also checks **Models → Repeat job** on both screens, including a pending handoff, the **Can repeat** filter, a fresh booking, and the need for new approval. Run `node --test test/production*.test.mjs` for independent reservation, accounting, reporting, storage and handoff checks. The [production guide](../docs/phase-6.md#verification) maps the ten acceptance cases. The Mac package test uses native WebKit and a private temporary home to confirm opt-in, an empty schedule and empty insights.
 
 ## Run locally
 

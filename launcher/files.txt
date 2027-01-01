@@ -5,6 +5,7 @@ connections.mjs
 lan.mjs
 mobile-gateway.mjs
 model-3mf.mjs
+model-activity.mjs
 model-errors.mjs
 model-gcode.mjs
 model-geometry.mjs

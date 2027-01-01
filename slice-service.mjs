@@ -121,9 +121,9 @@ export function sliceService(directory,{installation=null,run=runStudio,onActivi
     requireValue(release,'Open a completed slice first.',409);
     requireValue(!closing && valid(),'Reopen the owner dashboard.',403);
   }
-  async function inspectPlate(id,includeBytes,valid) {
+  async function inspectPlate(id,includeBytes,valid,latestOnly=false) {
     await ownQueue(valid);
-    return worker.run('@inspect-plate',{id,includeBytes},null,()=>!closing && valid());
+    return worker.run('@inspect-plate',{id,includeBytes,latestOnly},null,()=>!closing && valid());
   }
   async function shutdown() {
     active?.controller.abort();

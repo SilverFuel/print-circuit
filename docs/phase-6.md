@@ -47,6 +47,18 @@ The schedule’s numbered oval and four segments show progress through reservati
 
 ## Costs, history and repeats
 
+### Repeat from Models
+
+1. Open **Workshop → Models** or the **Models** tab on a paired owner phone. Choose **Filters** or **Sort & filter**, then **Can repeat**. **Last job passed** also shows successful jobs that need a handoff check or have since been resliced.
+2. Select **Repeat job**. The shortcut checks the exact file, version and latest slice against the last fully accepted job. It stays hidden for archived models, active bookings, pending handoffs and new versions, including copies restored from history. Open the model and select the earlier version to see its job.
+3. Check the preview and piece count, then review today's stock, printer, time and rates. **Review booking** shows the new estimate. Confirm **Reserve run** to make a new booking. The previous inspection, charges and approval stay with the previous run. Follow the normal P1S review and Studio confirmation steps. H2C remains manual.
+
+If another screen edits the model or reslices that version while your repeat is open, return to **Models** to check the changes. The host checks the version and latest slice before it quotes or reserves a library repeat.
+
+If a job was partial, choose **View job** to prepare only the rejected pieces. If you have only a saved slice, **View slice → Use settings** opens its setup for review. Neither shortcut starts a print.
+
+### Read the costs and history
+
 The booking stores its own plate, roll price and capacity, currency, power, electricity rate, machine rate, labor minutes and rate, and extras. Filament costs the fraction of the roll used. Machine time costs hours times the hourly rate. Energy costs hours times average watts divided by 1,000 times the electricity rate. Labor uses the saved minutes and hourly rate. These are cost assumptions, separate from sales markup. The extra stock allowance is a hold. The usage forecast uses Studio’s grams.
 
 The final cost uses measured grams and print time with those same rates. Editing a roll price or preset affects new quotes only. Missing or zero roll prices and currency mismatches leave totals unpriced. Insights separates currencies and counts missing costs. Failure waste is included once in actual consumption.

@@ -115,7 +115,7 @@ async function owner(t,{grams=100,enable=true,copies=1,machine='P1S'}={}) {
     return {id,grant};
   };
   const inspection=(id,fields={})=>({id,action:'finish',good:copies,rejected:0,grams:5,minutes:7,confirmed:true,...fields});
-  return {restart,post,ok,board,workshop,queue,job,now,request,reserve,change,approve,open,release,start,printer,inspection,...fake};
+  return {directory,restart,post,ok,board,workshop,queue,job,now,request,reserve,change,approve,open,release,start,printer,inspection,...fake};
 }
 
 test('P6-01 competing reservations cannot overbook the same roll',async t=>{
@@ -230,6 +230,157 @@ test('P6-08 prices change without rewriting estimates or historical costs',async
   assert(quote.estimate.total>before.estimate.total);
 });
 
+test('owner library activity is version-specific, minimal and refreshed after inspection, release and a new booking',async t=>{
+  const {ok,job,board,start,inspection,change,release,reserve,openings}=await owner(t);
+  const list=(show='',extra={})=>ok('list',{activity:true,show,sort:'job',...extra});
+  const activity=async()=> (await list()).models[0].activity;
+  assert.equal((await list('sliced',{q:'P1S PLA'})).total,1);
+  assert.deepEqual((await list('next')).repeats,{ready:0,next:1});
+  assert.equal((await list('next')).models[0].id,job.model);
+  assert.equal((await list('jobs')).total,0);
+  assert.equal((await activity()).slice.id,job.id);
+  assert(!Object.hasOwn((await ok('list')).models[0],'activity'));
+  const {id,grant}=await start();
+  assert.equal((await list('active')).total,1);
+  assert.equal((await activity()).run.status,'printing');
+  assert.equal((await list('passed')).total,0);
+  await change(inspection(id));
+  assert.equal((await activity()).run.held,true);
+  assert.equal((await list('repeat')).total,0);
+  assert.deepEqual((await list('repeat')).repeats,{ready:0,next:1});
+  assert.equal((await list('review')).total,1);
+  assert.equal((await list('active')).total,0);
+  const before=await board();
+  await release(grant);
+  const card=(await list('passed')).models[0];
+  const {run}=card.activity;
+  assert.equal(run.repeatable,true);
+  assert.deepEqual((await list('next')).repeats,{ready:1,next:0});
+  assert.equal((await list('next')).total,0);
+  assert.deepEqual((await list('next',{q:'Missing model'})).repeats,{ready:0,next:0});
+  assert.equal((await list('repeat')).models[0].id,job.model);
+  assert.equal(card.activity.slice.sha256,undefined);
+  assert.deepEqual([run.id,run.status,run.job,run.sha256,run.held,run.good,run.grams,run.minutes],
+    [id,'passed',job.id,job.sha256,false,1,5,7]);
+  for (const key of ['roll','rollId','code','receiptId','slot','notes','rates','reason','sourceHash','printerKey'])
+    assert(!Object.hasOwn(run,key));
+  assert.equal(run.printer,'P1S');
+  const detail=()=>ok('detail',{id:job.model,activity:true});
+  assert.deepEqual((await detail()).versions[0].activity,card.activity);
+  const check=await ok('production-board',{job:run.job,sha256:run.sha256});
+  assert.equal(check.revision,before.revision);
+  assert.deepEqual(check.rolls,before.rolls.map(row=>({...row,compatible:true})));
+  assert.deepEqual((await board()).rolls,before.rolls);
+  assert.equal(openings.length,1);
+  const repeat=await reserve(undefined,{repeatOf:run.id});
+  assert.deepEqual((await list()).repeats,{ready:0,next:1});
+  assert.equal((await list('passed')).total,0);
+  assert.equal((await list('repeat')).total,0);
+  assert.deepEqual([(await activity()).run.id,(await activity()).run.status],[repeat.id,'reserved']);
+  await change({id:repeat.id,action:'cancel'});
+  assert.equal((await activity()).run.status,'cancelled');
+  assert.equal((await activity()).run.job,undefined);
+  assert.equal(openings.length,1);
+});
+
+test('new versions and restored bytes never inherit a successful job from another version',async t=>{
+  const {directory,ok,job,start,inspection,change,release,openings}=await owner(t);
+  const {id,grant}=await start();
+  await change(inspection(id));
+  await release(grant);
+  const detail=()=>ok('detail',{id:job.model,activity:true});
+  const passed=async()=> (await ok('list',{activity:true,show:'passed'})).total;
+  assert.equal(await passed(),1);
+  const first=await detail();
+  const next=catalogOperation(directory,'import',{id:job.model,name:'Fairing.obj',revision:first.revision},
+    Buffer.concat([tetra,Buffer.from('\n')]));
+  assert.equal(next.version,2);
+  assert.equal(await passed(),0);
+  const second=await detail();
+  assert.deepEqual(second.versions[0].activity,{});
+  assert.equal(second.versions[1].activity.run.id,id);
+  await ok('restore',{id:job.model,version:1,revision:second.revision});
+  const {versions}=await detail();
+  assert.deepEqual(versions.map(row=>row.version),[3,2,1]);
+  assert.equal(versions[0].sha256,versions[2].sha256);
+  assert.deepEqual(versions.map(row=>row.activity.run?.id),[undefined,undefined,id]);
+  assert.deepEqual(versions.map(row=>row.activity.slice?.id),[undefined,undefined,job.id]);
+  assert.equal(await passed(),0);
+  assert.equal(openings.length,1);
+});
+
+test('Can repeat checks the full library before paging and drops archived or resliced plates',async t=>{
+  const {directory,ok,job,start,inspection,change,release,queue}=await owner(t);
+  const {id,grant}=await start();
+  await change(inspection(id));
+  await release(grant);
+  for (let i=1;i<=25;i++)
+    catalogOperation(directory,'import',{name:'Bracket '+i+'.obj'},Buffer.concat([tetra,Buffer.from('\n# '+i+'\n')]));
+  const list=(show='',view='all')=>ok('list',{activity:true,show,view,sort:'name'});
+  const first=await list();
+  assert.equal(first.total,26);
+  assert.deepEqual(first.repeats,{ready:1,next:25});
+  const other=await ok('list',{activity:true,show:'next',sort:'name',offset:24});
+  assert.equal(other.total,25);
+  assert.deepEqual(other.repeats,first.repeats);
+  assert.equal(other.models.length,1);
+  assert.notEqual(other.models[0].id,job.model);
+  assert.deepEqual((await ok('list',{activity:true,q:'bracket',show:'repeat'})).repeats,{ready:0,next:25});
+  assert(!first.models.some(row=>row.id===job.model));
+  assert.deepEqual((await list('repeat')).models.map(r=>r.id),[job.model]);
+  const newer=await queue(1);
+  const {run,slice}=(await list('passed')).models[0].activity;
+  assert.equal(slice.id,newer.id);
+  assert.equal(run.repeatable,false);
+  assert.deepEqual((await list('next')).repeats,{ready:0,next:26});
+  assert.equal((await list('repeat')).total,0);
+  await ok('edit',{id:job.model,revision:1,changes:{archived:true}});
+  assert.equal((await list('repeat','archive')).total,0);
+  assert.deepEqual((await list('next','archive')).repeats,{ready:0,next:0});
+  assert.equal((await list('next','archive')).total,0);
+  assert.deepEqual((await list('next')).repeats,{ready:0,next:25});
+  assert.equal((await list('passed','archive')).total,1);
+});
+
+for (const changeType of ['edit','reslice']) test('library repeat checks for a concurrent '+changeType+' at quote and reservation',async t=>{
+  const {ok,post,job,board,start,inspection,change,release,request,queue,openings}=await owner(t);
+  const {id,grant}=await start();
+  await change(inspection(id));
+  await release(grant);
+  const before=await board();
+  const repeat={...await request(job,{repeatOf:id}),libraryRevision:1};
+  for (const libraryRevision of [0,true,'1',null])
+    await status(post('production-quote',{...repeat,libraryRevision}),400);
+  await status(post('production-quote',{...await request(),libraryRevision:1}),400);
+  const {quote}=await ok('production-quote',repeat);
+  assert.equal(quote.repeatOf,id);
+  if (changeType==='edit') await ok('edit',{id:job.model,revision:1,changes:{title:'Renamed'}});
+  else await queue(1);
+  await status(post('production-quote',repeat));
+  await status(post('production-reserve',{...repeat,confirmed:true}));
+  const after=await board();
+  assert.equal(after.revision,before.revision);
+  assert.deepEqual(after.rolls,before.rolls);
+  assert.equal(after.runs.length,1);
+  assert.equal(openings.length,1);
+});
+
+test('a partial job never offers the passed plate and a newer slice does not erase its rejection',async t=>{
+  const {start,inspection,change,ok,queue,release}=await owner(t,{copies:10});
+  const {id,grant}=await start();
+  await change(inspection(id,{good:6,rejected:4,reason:'Private fixture note',waste:1}));
+  await release(grant);
+  const retry=await queue(4);
+  const result=await ok('list',{activity:true,show:'review'});
+  assert.equal(result.total,1);
+  const {run,slice}=result.models[0].activity;
+  assert.equal(slice.id,retry.id);
+  assert.deepEqual([run.status,run.good,run.copies],['partial',6,10]);
+  assert.equal(run.job,undefined);
+  assert(!JSON.stringify(result).includes('Private fixture note'));
+  assert.equal((await ok('list',{activity:true,show:'passed'})).total,0);
+});
+
 test('P6-09 repeat creates a fresh run requiring new P1S approval and explicit Studio confirmation',async t=>{
   const {start,post,openings,inspection,change,release,board,reserve,open,request}=await owner(t);
   const {id,grant}=await start();
@@ -261,6 +412,28 @@ test('P6-10 H2C remains manual only with no approval ticket or automated handoff
   await change({action:'start',id,confirmed:true});
   const row=(await board()).runs[0];
   assert.deepEqual([row.printer.model,row.status,row.handoff,openings.length],['H2C','printing',undefined,0]);
+});
+
+test('a library repeat of an inspected H2C job remains a manual booking and cannot approve or open Studio',async t=>{
+  const {job,printer,ok,post,reserve,change,inspection,request,openings,board}=await owner(t,{machine:'H2C'});
+  const {id}=await reserve();
+  await change({action:'start',id,confirmed:true});
+  await change(inspection(id));
+  const cards=()=>ok('list',{activity:true,show:'repeat'});
+  const [card]=(await cards()).models;
+  assert.equal(card.activity.run.printer,'H2C');
+  assert.equal(card.activity.run.id,id);
+  const input={...await request(job,{repeatOf:id}),libraryRevision:card.revision};
+  const {quote}=await ok('production-quote',input);
+  assert.equal(quote.printer.model,'H2C');
+  assert.equal((await board()).runs.length,1);
+  const booking=await ok('production-reserve',{...input,confirmed:true});
+  const row=(await board()).runs.find(r=>r.id===booking.id);
+  assert.deepEqual([row.repeatOf,row.status,row.handoff],[id,'reserved',undefined]);
+  assert.equal((await cards()).total,0);
+  assert.equal((await ok('print-review',{id:job.id,printer,slot:'0-1'})).ticket,null);
+  await status(post('print-open',{id:job.id,receipt:booking.id}));
+  assert.equal(openings.length,0);
 });
 
 test('production setup is owner-only, explicitly previewed, unchanged at consent and never merged',async t=>{

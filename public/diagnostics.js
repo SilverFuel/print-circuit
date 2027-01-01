@@ -117,15 +117,75 @@
       {at:at-83000,result:'Connection timed out',drop:false},
       {at:at-105000,result:'Stopped responding',drop:true,wifiDbm:-55,wifiAt:at-130000},
       {at:at-780000,result:'Connected',drop:false});
-    return {connectionHistory:{last:events[0].at,events,wired,wiredAt:at,
+    return {connectionHistory:{last:events[0].at,report:d.connection==='live'?at:null,events,wired,wiredAt:at,
       wifiDbm:wired?null:interrupted?-54:-48-Number(d.id.slice(7))*2,wifiAt:wired?null:at},
       packetLoss:checked?{at:checked,status:'complete',sent:5,received:interrupted?2:5}:null};
   }
   const stamp=at=>new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  // Use the same groups as the board. Ping results and connection history
+  // add context but never decide whether a printer is online.
+  const groups={all:'All',offline:'Offline',connecting:'Connecting',unknown:'Job unknown',drops:'Recent drops',loss:'Ping loss'};
+  const advice={
+    offline:'Check power and the network first. Open the printer below to see the last connection attempt.',
+    connecting:'Print Circuit is still looking for a connection. Leave Studio open and give the search time to finish.',
+    unknown:'The connection works. Wait for a job update. A temperature alone cannot tell you what is printing.',
+    drops:'Open the history and compare drop times with the router log. A failed retry does not count as a drop.',
+    loss:'Some test pings went unanswered. Check recent reports and drops before assuming the printer disconnected.'
+  };
+  function guidance(d,group,latest) {
+    if(group==='offline'){
+      if(latest==='Identity check failed')return 'The printer identity did not match. Check the selected printer in Studio before reconnecting.';
+      if(['Access refused','Status access refused'].includes(latest))return 'The printer refused access. Check the saved printer in Studio and its local access settings.';
+      if(d.connection==='unseen')return 'No address found yet. Check that this printer is awake and on the same network as the host.';
+      return 'Check power and network access, then look for a new connection here.';
+    }
+    if(group==='unknown'){
+      if(d.connection==='stale')return 'Readings are delayed. The connection is still open. Check the time of the last report below.';
+      if(d.connection==='waiting')return 'Connected. Waiting for the first reading from this connection.';
+      return 'Readings are arriving, but the latest job status is missing. Wait for the next job update.';
+    }
+    return group==='connecting'?advice.connecting:'';
+  }
   function networkPanel(root,ctx){
     const {esc}=ctx,rows=new Map(),sampleAt=Date.now();
     const list=root.querySelector('.pc-net-list'),progress=root.querySelector('.pc-net-progress');
-    let checked;
+    const filters=root.querySelector('.pc-net-filters'),headline=root.querySelector('.pc-net-focus');
+    const guide=headline.querySelector('p'),summaryLine=headline.querySelector('b');
+    const noResults=root.querySelector('.pc-net-empty');
+    let checked,active='all',totals,monitoring,lost;
+    filters.innerHTML=Object.entries(groups).map(([key,label])=>'<button class="btn" type="button" data-net-filter="'+key+'">'+
+      label+' <b></b></button>').join('');
+    function applyFilter() {
+      if(!monitoring)active='all';
+      filters.hidden=!monitoring;
+      for(const b of filters.querySelectorAll('button')){
+        const key=b.dataset.netFilter,count=totals[key];
+        b.setAttribute('aria-pressed',String(key===active));
+        b.hidden=key!==active&&key!=='all'&&!count;
+        if(b.lastChild.textContent!==String(count))b.lastChild.textContent=count;
+      }
+      for(const el of rows.values())el.hidden=active!=='all'&&!el.dataset.groups.split(' ').includes(active);
+      const empty=active!=='all'&&!totals[active];
+      noResults.hidden=!empty;
+      const focus=active!=='all'?active:['offline','connecting','loss','unknown','drops'].find(k=>totals[k]);
+      const title=!monitoring?(lost?'Waiting for the local app':'Monitoring is off'):
+        totals.connected+' of '+totals.all+' connected'+(totals.unknown?' · Job unknown on '+totals.unknown:'');
+      const text=!monitoring?(lost?'The browser lost contact with Print Circuit. Check that the local app is running.':
+        'Saved history is still available. No live connection checks are running.'):
+        empty?'No printers match this filter now. Choose All to return to the full list.':
+        focus?advice[focus]:'All visible printers are connected and reporting a job state.';
+      if(summaryLine.textContent!==title)summaryLine.textContent=title;
+      if(guide.textContent!==text)guide.textContent=text;
+      headline.dataset.tone=!monitoring||empty?'quiet':focus==='offline'||focus==='loss'?'check':focus?'info':'ok';
+    }
+    filters.onclick=e=>{
+      const button=e.target.closest('[data-net-filter]');
+      if(!button)return;
+      const key=button.dataset.netFilter;
+      active=key===active?'all':key;
+      applyFilter();
+      if(button.hidden)filters.querySelector('button').focus({preventScroll:true});
+    };
     function metric(label,value,note,tone='',icon=''){
       return '<span class="pc-net-metric"><small>'+label+'</small><b class="'+tone+'">'+icon+esc(value)+'</b><small>'+esc(note)+'</small></span>';
     }
@@ -141,22 +201,31 @@
       if(ran)checked=Date.now();
       const now=Date.now(),visible=devices.filter(d=>!d.hidden);
       root.hidden=!visible.length;
+      lost=visible.some(d=>d.connection==='lost');
+      monitoring=ctx.monitoring&&!lost;
+      totals={all:visible.length,connected:0,offline:0,connecting:0,unknown:0,drops:0,loss:0};
       const ids=new Set(visible.map(d=>d.id));
       for(const [id,el] of rows)if(!ids.has(id)){el.remove();rows.delete(id);}
       let pending=0,complete=0,loss=0,unavailable=0;
       for(const d of visible){
         const link=ctx.sample?sampleLink(d,sampleAt,checked):d;
         const h=link.connectionHistory||{},events=h.events||[],drops=events.filter(e=>e.drop===true);
-        const live=ctx.monitoring&&online(d);
-        const state=ctx.monitoring?window.CircuitStatus.connection(d):'Monitoring off';
+        const live=monitoring&&online(d);
+        const state=lost?'Waiting for app':monitoring?window.CircuitStatus.connection(d):'Monitoring off';
+        const key=window.CircuitStatus.group(window.CircuitStatus.key(d));
+        const group=!monitoring?'':live?(key==='unknown'?'unknown':'connected'):key==='offline'?'offline':'connecting';
+        const matches=[];
+        if(live)totals.connected++;
+        if(group&&group!=='connected')matches.push(group);
+        if(drops.length)matches.push('drops');
         const at=h.wired?h.wiredAt:h.wifiAt;
-        const last=!live||at<h.last||now-at>90000||now<at;
+        const last=!live||!at||at<h.last||now-at>90000||now<at;
         const signal=h.wired?'Wired':Number.isFinite(h.wifiDbm)?h.wifiDbm+' dBm':'No reading';
         const bars=!h.wired&&Number.isFinite(h.wifiDbm)?'<span class="pc-net-bars" aria-hidden="true">'+
           [-90,-80,-70,-60].map(mark=>'<i class="'+(h.wifiDbm>=mark?'filled':'')+'"></i>').join('')+'</span>':'';
         const wifi=metric('Wi-Fi signal',signal,at?(last?'Last · ':'')+stamp(at):'',last?'pc-net-old':'',bars);
-        const test=ctx.monitoring?link.packetLoss:null;
-        let packet=metric('Packet loss',!ctx.monitoring?'Off':live?'Run check':'Not tested','');
+        const test=monitoring?link.packetLoss:null;
+        let packet=metric('Packet loss',!monitoring?'Off':live?'Run check':'Not tested','');
         let tip='';
         if(test?.status==='pending'){
           pending++;
@@ -164,7 +233,7 @@
         }else if(test?.status==='complete'){
           complete++;
           const missed=test.sent-test.received;
-          if(missed)loss++;
+          if(missed){loss++;matches.push('loss');}
           packet=metric('Packet loss',Math.round(100*missed/test.sent)+'% · '+missed+'/'+test.sent+' lost',
             stamp(test.at),missed?'pc-net-alert':'pc-net-live');
           if(!test.received)tip='No replies. Some networks block pings. Check for fresh printer reports before assuming a disconnect.';
@@ -179,7 +248,7 @@
         const recent=drops.length?stamp(drops[0].at):legacy?'Older events unclassified':
           events.length?'In recent events':'No events yet';
         const summary='<span class="pc-net-name"><b>'+esc(d.name||d.model)+'</b><small>'+esc(d.model)+' · <span class="'+
-          (ctx.monitoring&&!live?'pc-net-alert':'')+'">'+state+'</span></small></span>'+
+          (group==='offline'?'pc-net-alert':'')+'">'+state+'</span></small></span>'+
           wifi+packet+metric('Disconnects',count,recent,drops.length?'pc-net-alert':'');
         let el=rows.get(d.id);
         if(!el){
@@ -188,13 +257,21 @@
           list.append(el);
           rows.set(d.id,el);
         }
-        const content=(tip?'<p>'+tip+'</p>':'')+
+        for(const match of matches)totals[match]++;
+        el.dataset.groups=matches.join(' ');
+        const next=guidance(d,group,events[0]?.result);
+        const reading=h.report?stamp(h.report):'No report recorded';
+        const content=(next?'<p class="pc-net-next">'+esc(next)+'</p>':'')+
+          '<p>Last printer report · '+esc(reading)+(h.next>now&&monitoring&&!live?' · Next retry '+esc(stamp(h.next)):'')+'</p>'+
+          (tip?'<p>'+tip+'</p>':'')+
           (h.unavailable?'<p>History could not be saved. New events are available for this session only.</p>':'')+
           (events.length?'<ol>'+events.map(eventLine).join('')+'</ol>':'<p>No connection events recorded yet.</p>');
         // Preserve the disclosure, focus and scroll position across normal polls.
         if(el.firstChild.innerHTML!==summary)el.firstChild.innerHTML=summary;
         if(el.lastChild.innerHTML!==content)el.lastChild.innerHTML=content;
       }
+      applyFilter();
+      root.querySelector('.pc-net-test-note').hidden=!monitoring;
       const message=pending?'Checking packet loss · '+pending+' remaining':
         complete||unavailable?[complete+' tested',loss+' with loss',unavailable?unavailable+' unavailable':''].filter(Boolean).join(' · '):'';
       if(progress.textContent!==message)progress.textContent=message;
@@ -210,14 +287,16 @@
       (ctx.sample?'<p class="pc-check-demo">Sample mode · Your browser checks are real. Service, printer and repair results below are examples.</p>':'')+
       '<div class="pc-check-status" role="status"></div><div class="pc-check-results"></div>'+
       '<section class="pc-net"><div class="pc-net-title"><h4>Printer network</h4><b class="pc-net-progress" role="status"></b></div>'+
-      '<p>Choose Run check for 5 pings per verified printer. Wait 30 seconds between tests. A missed ping alone doesn’t mean a disconnect.</p>'+
+      '<div class="pc-net-focus" role="status"><b></b><p></p></div>'+
+      '<div class="pc-net-filters" role="group" aria-label="Filter printer connections"></div>'+
+      '<p class="pc-net-test-note">Choose Run check for 5 pings per verified printer. Wait 30 seconds between tests. A missed ping alone doesn’t mean a disconnect.</p>'+
       '<div class="pc-net-table"><div class="pc-net-head" aria-hidden="true"><span>Printer</span><span>Wi-Fi signal</span><span>Packet loss</span><span>Disconnects</span></div>'+
-      '<div class="pc-net-list"></div></div>'+
+      '<div class="pc-net-list"></div><p class="pc-net-empty" hidden>No matching printers.</p></div>'+
       '<p>Open a printer for its last 16 connection events. Only dropped connections count. Times are local. A Wi-Fi reading closer to zero means a stronger signal.</p></section>'+
       '<section class="pc-check-how"><h4>How Print Circuit works</h4><ol>'+
-      '<li><b>Browser</b>Your front end shows the board and saves Workshop records in this browser.</li>'+
-      '<li><b>Local service</b>The back end runs on this computer. It reads Studio’s saved list and listens for updates.</li>'+
-      '<li><b>Printers</b>Printers report over your local network. A connection can work before a job name arrives.</li>'+
+      '<li><b>Browser</b>Shows the board and keeps local preferences. Workshop records stay here unless you enable sharing.</li>'+
+      '<li><b>Local app</b>Reads Studio’s saved list and listens for updates. The library host also stores shared jobs and models.</li>'+
+      '<li><b>Printers</b>Send readings over your network. A printer can be connected before the job details arrive.</li>'+
       '</ol></section></section>';
     const button=root.querySelector('[data-run-check]'),status=root.querySelector('.pc-check-status');
     const results=root.querySelector('.pc-check-results');

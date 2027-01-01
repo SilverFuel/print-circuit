@@ -63,10 +63,10 @@ export function modelService(directory,options={}) {
           req.headers['content-type'] !== (isFile ? 'application/octet-stream' : 'application/json')))
       return send(res,403,{});
     if (op==='changes') { printing.prune(); return send(res,200,changes); }
-    if ((printOps.has(op) || productionOps.has(op)) && (Object.hasOwn(req.headers,'content-encoding') || !options.instance || !options.printSnapshot ||
-        req.socket.localAddress!=='127.0.0.1' || reviewHeaders.some(key=>req.headersDistinct?.[key]?.length!==1) ||
-        (mobileOrigin?!reviewer:req.headers.host!==host || Object.hasOwn(req.headers,'x-printroom-csrf'))))
-      return send(res,403,{});
+    const reviewAllowed=()=>!Object.hasOwn(req.headers,'content-encoding') && options.instance && options.printSnapshot &&
+      req.socket.localAddress==='127.0.0.1' && reviewHeaders.every(key=>req.headersDistinct?.[key]?.length===1) &&
+      (mobileOrigin?!!reviewer:req.headers.host===host && !Object.hasOwn(req.headers,'x-printroom-csrf'));
+    if ((printOps.has(op) || productionOps.has(op)) && !reviewAllowed()) return send(res,403,{});
     if (isFile && uploading) return send(res,429,{error:busy});
     if (isFile) uploading = true;
     const mutating=writes.has(op) || op==='slice-queue';
@@ -84,6 +84,21 @@ export function modelService(directory,options={}) {
         if (op === 'check' || op === 'recover') fields(data,[]);
       }
       if (!valid()) return send(res,403,{});
+      // Only an owner who could open Production can request its card hints.
+      // Keep the invalidation token and handoff ledger entirely host-side.
+      if ((op==='list' || op==='detail') && data?.activity!==undefined) {
+        if (!reviewAllowed()) return send(res,403,{});
+        const {activity,...request}=data;
+        requireValue(activity===true);
+        // Filter against all pending handoffs before pagination. Only job
+        // IDs go to the worker. Never forward grants, receipts or slots.
+        let held;
+        try {held=production.present()?new Set(printing.holds().keys()):new Set();}
+        catch {held=null;}
+        const result=await jobs.run('library-'+op,{request,token:changes.jobs,held},null,valid);
+        if (!valid()) return send(res,403,{});
+        return send(res,200,result);
+      }
       if (productionOps.has(op)) {
         const result=await production.run(op,data,{
           host:!mobileOrigin,valid,stable:()=>!mutations && library===changes.library,

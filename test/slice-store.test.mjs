@@ -38,6 +38,7 @@ function sql(file,statement,...params) {
 test('only an explicit valid save or enqueue provisions private slicing storage',t=>{
   const {dir,store,file}=fixture(t);
   assert.deepEqual(store.profiles(),[]);
+  assert.deepEqual(store.latest(),[]);
   assert.deepEqual(store.jobs(),{jobs:[],total:0,offset:0});
   assert.equal(store.claim(),null);
   assert.equal(store.interrupt(),0);
@@ -61,6 +62,30 @@ test('only an explicit valid save or enqueue provisions private slicing storage'
     assert.equal(statSync(dir).mode&0o777,0o700);
     assert.equal(statSync(file).mode&0o777,0o600);
   }
+});
+
+test('a card shows the newest attempt per version, no settings or file content, without consuming the queue',t=>{
+  const {store}=fixture(t),input=source();
+  const original=store.enqueue({...input,settings:{...input.settings,machine:'Bambu Lab H2C 0.4 nozzle',
+    filament:'Bambu PLA Basic @BBL H2C'}});
+  assert.equal(store.latest()[0].status,'queued');
+  assert.equal(store.claim().id,original.id);
+  assert.equal(store.latest()[0].status,'running');
+  store.complete(original.id,result());
+  const row=store.latest()[0];
+  assert.deepEqual([row.printer,row.material,row.warnings,row.seconds],['H2C 0.4 mm','Bambu PLA Basic',1,123]);
+  for (const field of ['title','filename','settings','message','info','archive','geometry','proof','layers'])
+    assert(!Object.hasOwn(row,field));
+  const second=store.enqueue(input);
+  assert.throws(()=>store.get(original.id,true),status(409));
+  assert.equal(store.get(original.id).status,'completed');
+  assert.equal(store.get(second.id,true).status,'queued');
+  store.cancel(second.id);
+  const third=store.enqueue({...input,version:2});
+  assert.equal(store.get(second.id,true).status,'cancelled');
+  assert.deepEqual(store.latest().sort((a,b)=>a.version-b.version).map(r=>[r.id,r.status]),
+    [[second.id,'cancelled'],[third.id,'queued']]);
+  assert.equal(store.claim().id,third.id);
 });
 
 test('profiles reject stale edits, removals and ambiguous names, and never alter a queued snapshot',t=>{

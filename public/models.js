@@ -44,7 +44,7 @@
     add:'M12 4v16M4 12h16',upload:'M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
     download:'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
     filter:'M3 7h7m4 0h7M3 17h12m4 0h2M14 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
-    archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+    archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',large:'M4 4h16v16H4zM4 15h16',
     edit:'m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4',
     restore:'M4 10a8 8 0 1 1 2 8m-3-8h6M3 10V4m9 5v4l3 2'
   };
@@ -54,7 +54,16 @@
   const count=(n,noun)=>n.toLocaleString()+' '+noun+(n===1?'':'s');
   const accepted='.stl,.3mf,.step,.stp,.obj,.gcode';
   const support='STL, 3MF, STEP, OBJ, G-code and G-code.3MF · Up to 64 MiB per file';
-  const defaults={q:'',view:'all',sort:'recent',offset:0,folder:'',category:'',tag:'',format:''};
+  const defaults={q:'',view:'all',sort:'recent',show:'',offset:0,folder:'',category:'',tag:'',format:''};
+  const layouts=[['grid','Grid view','Grid'],['list','List view','List'],['large','Large previews','Large']];
+  const cleanup=[['untagged','Missing tags'],['category','Missing category'],['preview','Missing preview'],
+    ['versions','Multiple versions']];
+  const work=[['repeat','Can repeat'],['next','Needs a step'],['sliced','Latest slice finished'],['jobs','Has a job'],['passed','Last job passed'],
+    ['active','Reserved or in progress'],['review','Check job or slice']];
+  const runStatus={reserved:'Reserved',printing:'In progress',passed:'Passed',partial:'Partly passed',
+    failed:'Failed',cancelled:'Cancelled'};
+  const sliceStatus={queued:'Queued',running:'Slicing',completed:'Sliced',failed:'Slice failed',
+    cancelled:'Slice cancelled',interrupted:'Slice interrupted'};
 
   function mount(root,ctx,initial='models') {
     const {esc,icon,mobile=false}=ctx;
@@ -70,7 +79,7 @@
     const back=()=>control('back',icon('arrow')+'Models','link');
     const emptyStatus='<div class="ml-stale" role="status" aria-atomic="true"></div><p class="ml-notice" role="status"></p>';
     const signal=new AbortController();
-    let filter={...defaults},advanced=false,listView=false,display,storage,page,item,version,part=0;
+    let filter={...defaults},advanced=false,foldersOpen=false,layout='grid',display,storage,page,item,version,part=0;
     let requests=new AbortController(),disposeViewer,timer,serial=0,searchID=0,returnY=0,scrollToID='';
     let slicing,busy=0,startSlices=!demo && initial==='slices';
     let startProduction=!demo&&initial?.production;
@@ -118,6 +127,8 @@
       if (mobile && ['check','recover','index'].includes(op)) throw Error('Use the host computer for library maintenance.');
       return ctx.library(op,data,file,requestSignal);
     }
+    const readPage=()=>demo?demo.list(filter):call('list',{...filter,activity:true});
+    const readModel=id=>demo?demo.detail(id):call('detail',{id,activity:true});
     function guarded(action) {
       return async event=>{
         busy++;
@@ -184,7 +195,7 @@
             control('check','Create library','primary ml-check')+'<p class="ml-result" role="status"></p></div>'+summary());
           return;
         }
-        const results=demo ? demo.list(filter) : await call('list',filter);
+        const results=await readPage();
         if (ticket!==serial) return;
         page=results;
         if (startProduction) {const view=startProduction;startProduction=null;openProduction(view);return;}
@@ -232,14 +243,18 @@
         (selecting?'':(mobile?'':control('storage',svg('storage',19),'ml-icon','aria-label="Storage and backup" title="Storage and backup"'))+
         (demo?'':(mobile?'':control('jobs',icon('layer')+'Slices','ml-slices','title="Slicing queue, results and profiles"'))+
           control('pick',svg('add')+'Import','primary')));
-      const sort=select('sort','Sort models',[['recent','Recent'],['name','Name A–Z'],['added','Newest'],['size','Largest']]);
+      const sort=select('sort','Sort models',[['recent','Updated'],['name','Name A–Z'],['added','Newest'],
+        ['oldest','Oldest'],['size','Largest'],['versions','Versions'],...(demo?[]:[['job','Last job']])]);
+      const views='<div class="ml-layouts" role="group" aria-label="Model views">'+layouts.map(([key,label,text])=>
+        control('layout',(key==='large'?svg(key,19):icon(key,19))+'<span>'+text+'</span>','ml-icon',
+          'data-key="'+key+'" aria-pressed="'+(key===layout)+'" title="'+label+'" aria-label="'+label+'"')).join('')+'</div>';
       const search='<div class="ml-tools'+(mobile?' ml-mobile':'')+'"><label class="ml-search">'+icon('find',19)+
         '<input type="search" placeholder="Search models" maxlength="160" aria-label="Search models" value="'+esc(filter.q)+'" autocomplete="off" spellcheck="false"></label>'+
-        control('filters',svg('filter')+'<span>Filters</span><b></b>','ml-filter',
+        control('filters',svg('filter')+'<span>'+(mobile?'Sort &amp; filter':'Filters')+'</span><b></b>','ml-filter',
           (mobile?'aria-haspopup="dialog" aria-controls="ml-filter-dialog"':'aria-controls="ml-filters"')+' aria-expanded="'+advanced+'" aria-label="Filters"')+
-        (mobile?'':sort)+control('layout',icon(listView?'grid':'list',19),'ml-icon',
-          'aria-label="'+(listView?'Show grid view':'Show list view')+'"')+'</div>';
+        (mobile?'':sort)+views+'</div>';
       const fields='<div id="ml-filters" '+(advanced||mobile?'':'hidden')+'>'+(mobile?'<label>Sort models'+sort+'</label>':'')+
+        select('show','Show everything',demo?cleanup:[...work,...cleanup])+
         select('folder','All folders',page.folders)+select('category','All categories',page.categories)+
         select('tag','All tags',page.tags)+select('format','All formats',Object.entries(types).map(([k,[v]])=>[k,v]))+
         control('clear-filters','Clear filters','link')+'</div>';
@@ -249,8 +264,10 @@
         [['all','All models',icon('grid',16)],['favorites','Favorites',svg('star',16)],
           ['unfiled','Unfiled',svg('folder',16)],['archive','Archive',svg('archive',16)]].map(([key,label,mark])=>
           control('section',mark+label+'<span>'+page.counts[key]+'</span>','','data-section="'+key+'" aria-pressed="'+(filter.view===key)+'"')).join('')+
+          control('folders',svg('folder',17)+'Folders','ml-folders-toggle',
+            'aria-expanded="'+foldersOpen+'" aria-controls="ml-folder-tree"')+
           (demo?'':control('production',icon('clock',16)+'Production','ml-production'))+'</div>'+
-        '<div class="ml-chips"></div>';
+        '<div id="ml-folder-tree" class="ml-folders" hidden></div><div class="ml-chips"></div>';
       if (update) {
         window.CircuitModelSync.preserve(panel,dialog,()=>{
           find('.ml-head .ml-description').innerHTML=caption;
@@ -296,7 +313,8 @@
       const all=page.models.length && page.models.every(row=>selected.has(row.id));
       bar.innerHTML='<strong role="status">'+selected.size+' selected</strong>'+
         (page.models.length?control('select-page',all?'Clear page':'Select page','link'):'')+
-        control('organize','Organize','primary',selected.size?'':'disabled');
+        control('organize','Organize','',selected.size?'':'disabled')+
+        control('move',svg('folder',16)+'Move','primary',selected.size?'':'disabled');
       for (const b of panel.querySelectorAll('.ml-open')) {
         b.setAttribute('aria-pressed',String(selected.has(b.dataset.record)));
       }
@@ -308,25 +326,141 @@
       }
       for (const row of rows) {
         if (remove) selected.delete(row.id);
-        else if (!selected.has(row.id)) selected.set(row.id,{id:row.id,revision:row.revision});
+        else if (!selected.has(row.id)) selected.set(row.id,{id:row.id,revision:row.revision,
+          title:row.title,folder:row.folder,version:row.version,tags:row.tags});
       }
       selectionBar();
+    }
+    function renderFolders() {
+      const tree=find('.ml-folders');
+      if (!tree) return;
+      tree.hidden=!foldersOpen;
+      find('.ml-folders-toggle').setAttribute('aria-expanded',String(foldersOpen));
+      if (foldersOpen) tree.innerHTML=folderTree(filter.folder);
+    }
+    function folderTree(branch,picking=false) {
+      const parts=branch?branch.split('/'):[];
+      const prefix=branch?branch+'/':'';
+      const folder=(path,label,current=false)=>control(picking?'target-folder':'folder-node',label,'',
+        'data-key="'+esc(path)+'"'+(current?' aria-current="location"':''));
+      const crumbs=['All folders',...parts].map((name,i)=>folder(parts.slice(0,i).join('/'),esc(name),i===parts.length));
+      const children=page.folders.map((path,i)=>{
+        if (!path.startsWith(prefix) || path.slice(prefix.length).includes('/')) return '';
+        return folder(path,svg('folder',18)+'<span>'+esc(path.slice(prefix.length))+'</span><b>'+page.folderCounts[i]+'</b>');
+      }).join('');
+      return '<div class="ml-crumbs" role="group" aria-label="Folder path">'+crumbs.join(icon('right',14))+'</div>'+
+        (children?'<div class="ml-branches">'+children+'</div>'+(picking?'':'<small>Counts include subfolders before search and filters.</small>'):
+          picking?'':
+          '<p class="ml-help">'+(prefix?'No subfolders here.':'Use Edit or Select → Move to put models in a folder.')+'</p>');
+    }
+    function activityWarning(state) {
+      if (state?.production==='unavailable' || state?.slicing==='unavailable')
+        return '<p role="status" class="ml-warning">Some job details are unavailable. Check Slices and Production before repeating a job.</p>';
+      return '';
+    }
+    function repeatable(file,state) {
+      return state?.production==='on' && state.slicing==='available' && file.activity?.run?.repeatable===true;
+    }
+    // Explain the host's decision. Only its exact version, slice and handoff
+    // checks can enable the repeat action, even if a previous job passed.
+    function repeatHint(file,state) {
+      const {run,slice}=file.activity||{};
+      if (state?.production==='unavailable'||state?.slicing==='unavailable')
+        return ['Check job records','Check Slices and Production on the host. The repeat check could not finish.'];
+      if (state?.production!=='on') return ['Production off',slice?.status==='completed'?
+        'Open the slice to check the layers or reuse its settings. Enable shared production on the host to track jobs.':
+        'Enable shared production on the host to track jobs and repeat a passed plate.'];
+      if (repeatable(file,state)) return ['Can repeat','Review this plate with current stock and prices. Repeating still needs a new booking and approval.'];
+      if (run?.held) return ['Check handoff','Check the previous handoff on the host before repeating.'];
+      if (run?.status==='reserved') return ['Already reserved','Check the existing booking before planning more pieces.'];
+      if (run?.status==='printing') return ['Job in progress','Wait for this job to finish and record its inspection.'];
+      if (run?.status==='partial') return ['Review rejected pieces','Open the job to prepare only the rejected pieces.'];
+      if (run?.status==='failed') return ['Review failed job','Open the last job and check the failure before trying again.'];
+      if (file.tone===null || file.views?.length===0)
+        return ['Build preview','Build the preview on the host before preparing a slice.'];
+      if (file.format==='step'||file.mode==='paths'||file.views?.[0]?.mode==='paths')
+        return ['Add a mesh','Use an unsliced STL, OBJ or mesh 3MF to prepare a plate.'];
+      if (slice?.status==='running'||slice?.status==='queued')
+        return ['Wait for slice','Let the latest slice finish. Open Slices to follow its progress.'];
+      if (slice && slice.status!=='completed')
+        return ['Check latest slice','Review the latest slice result before preparing a new plate.'];
+      if (run?.status==='passed') return slice && slice.id!==run.job?
+        ['Newer slice','A newer slice exists. Compare it with the last job before planning a run.']:
+        ['Check saved plate','Check the saved slice and job on the host. A repeat requires the same verified plate.'];
+      if (!slice) return ['Prepare first slice','Prepare the plate, then record a passed job for this version.'];
+      if (slice.warnings) return ['Review slice warnings','Open this slice to review the warnings and layers before planning a job.'];
+      return ['No passed job','Open this slice to check the layers. Record a fully passed job on this plate to repeat it.'];
+    }
+    function repeatBar() {
+      const totals=page.repeats;
+      if (demo||selecting||!totals||!page.counts.all||filter.view==='archive'||!['','repeat','next'].includes(filter.show)||
+          page.activityState?.production!=='on'||page.activityState.slicing!=='available') return '';
+      return '<div class="ml-readiness" role="group" aria-label="Repeat job status"><strong>Repeat job</strong>'+
+        [['repeat','Can repeat',totals.ready],['next','Needs a step',totals.next]].map(([key,label,n])=>
+          control('readiness',label+' <b>'+n+'</b>','',
+            'data-key="'+key+'" aria-pressed="'+(filter.show===key)+'"')).join('')+'</div>';
+    }
+    function jobLabel({run,slice}) {
+      if (run) return run.held?'Check handoff':runStatus[run.status];
+      return slice.warnings?'Check slice':sliceStatus[slice.status];
+    }
+    function shortcut(row) {
+      if (demo || selecting || row.archived) return '';
+      const {run,slice}=row.activity||{};
+      if (!run && !slice) return '';
+      const repeat=repeatable(row,page.activityState);
+      const action=repeat?'repeat':run?'run':'result';
+      const label=repeat?'Repeat job':run?'View job':'View slice';
+      return control(action,(repeat?svg('restore',16):'')+label,'ml-job-link'+(repeat?' ml-repeat':''),
+        'data-record="'+esc(row.id)+'" aria-label="'+label+' for '+esc(row.title)+' v'+row.version+'"');
+    }
+    function card(row) {
+      const format=types[row.format][0]+(row.format==='step' && row.tone!==null?' · Approx.':'');
+      const folder=esc(row.folder.split('/').at(-1)||'Unfiled');
+      const {run,slice}=row.activity||{};
+      const job=run||slice;
+      const caution=run?.held || ['failed','partial','interrupted'].includes(job?.status) || !run&&slice?.warnings;
+      const badge=job?'<span class="ml-flag'+(caution?' ml-caution':job.status==='passed'?' ml-pass':'')+'">'+
+        esc(jobLabel(row.activity))+'</span>':'';
+      const bounds=Array.isArray(row.dimensions)&&row.dimensions.length===3&&row.dimensions.every(Number.isFinite)?
+        (row.mode==='paths'?'Paths · ':row.approximate?'Approx. ':'')+row.dimensions.map(value).join(' × ')+' mm':size(row.bytes);
+      const sub=[row.category,...row.tags.map(t=>'#'+t)].filter(Boolean).join(' · ');
+      const more=[job?.printer,job?.material,run?count(run.copies,'piece'):''].filter(Boolean).join(' · ');
+      const hint=!demo&&!selecting&&!row.archived&&page.activityState?.production==='on'?
+        repeatHint(row,page.activityState):null;
+      const reason=hint&&!repeatable(row,page.activityState)&&(!job||hint[0]!==jobLabel(row.activity))?
+        '<small class="ml-guidance" title="'+esc(hint[1])+'">'+esc(hint[0])+'</small>':'';
+      const editButton=demo||selecting?'':control('quick-edit',svg('edit',17),'ml-quick-edit',
+        'title="Edit details" data-record="'+esc(row.id)+'" aria-label="Edit '+esc(row.title)+'"');
+      return '<article class="ml-card"><button type="button" class="ml-open" data-ml="open" data-record="'+esc(row.id)+'">'+
+        '<span class="ml-cover"><canvas width="384" height="272" aria-hidden="true"></canvas>'+
+        '<span class="ml-badge">'+format+'</span>'+badge+'</span>'+
+        '<span class="ml-caption"><b title="'+esc(row.title)+'">'+esc(row.title)+'</b>'+
+        '<span title="'+esc(row.folder)+'">'+svg('folder',15)+'<span>'+folder+'</span><small>v'+row.version+'</small></span>'+
+        '<small class="ml-bounds">'+esc(bounds)+'</small>'+reason+'</span>'+
+        '<span class="ml-extra"><strong>'+esc(row.folder||'Unfiled')+'</strong><small>'+esc(row.name)+'</small>'+
+        (sub?'<small>'+esc(sub)+'</small>':'')+'<small>'+esc(size(row.bytes))+' · '+date(row.modified)+'</small></span>'+
+        (job?'<span class="ml-job-meta">'+esc(more)+(run?'<small>'+date(run.at)+'</small>':'')+'</span>':'')+
+        '</button>'+star(row)+editButton+shortcut(row)+'</article>';
     }
     function renderPage() {
       const results=find('.ml-results');
       filter.offset=page.offset;
       selectionBar();
-      const active=['folder','category','tag','format',...(mobile?['sort']:[])].filter(k=>filter[k]!==defaults[k]);
+      renderFolders();
+      const active=['show','folder','category','tag','format',...(mobile?['sort']:[])].filter(k=>filter[k]!==defaults[k]);
       const badge=find('.ml-filter b');
       if (badge) {
         badge.textContent=active.length||'';
-        find('.ml-chips').innerHTML=active.map(k=>{
+        const repeat=repeatBar();
+        // The selected shortcut doubles as the removable filter.
+        find('.ml-chips').innerHTML=repeat+active.filter(k=>k!=='show'||!repeat).map(k=>{
           const label=find('[data-choice='+k+']').selectedOptions[0]?.textContent||filter[k];
           return control('chip','<span>'+esc(label)+'</span><b aria-hidden="true">×</b>','',
             'data-key="'+k+'" aria-label="Remove '+k+' filter, '+esc(label)+'"');
         }).join('');
       }
-      const noun=count(page.total,'model');
+      const noun=count(page.total,'model'),warning=activityWarning(page.activityState);
       if (!page.counts.all && !page.counts.archive) {
         results.innerHTML='<div class="ml-setup ml-drop">'+plate+'<h4>Import your first model</h4>'+
           '<p>'+(mobile?'Choose files to save the originals and create previews on the host computer.':
@@ -335,24 +469,23 @@
         return;
       }
       if (!page.total) {
-        results.innerHTML='<div class="ml-empty" role="status">'+icon('find',24)+'<h4>No models found</h4>'+
-          '<p>Try a different search or view all models.</p>'+control('clear','Show all models')+'</div>';
+        const hint=['jobs','passed','active','repeat','next'].includes(filter.show) &&
+          page.activityState?.production==='off'?'Jobs appear after shared production is set up on the host computer.':
+          warning&&['repeat','next'].includes(filter.show)?'Check the host before trying this filter again.':
+          filter.show==='next'&&page.repeats?.ready?'Every matching model has a passed plate to review.':
+          filter.show==='repeat'?'Look for a passed job on the same version and slice. Check any pending Studio handoff.':
+          'Try a different search or view all models.';
+        results.innerHTML=warning+'<div class="ml-empty" role="status">'+icon('find',24)+'<h4>No models found</h4>'+
+          '<p>'+hint+'</p>'+control('clear','Show all models')+'</div>';
         return;
       }
-      const markup=page.models.map(row=>{
-        const format=types[row.format][0]+(row.format==='step' && row.tone!==null?' · Approx.':'');
-        const folder=esc(row.folder.split('/').at(-1)||'Unfiled');
-        return '<article class="ml-card"><button type="button" class="ml-open" data-ml="open" data-record="'+esc(row.id)+'">'+
-          '<span class="ml-cover"><canvas width="384" height="272" aria-hidden="true"></canvas>'+
-          '<span class="ml-badge">'+format+'</span></span><span class="ml-caption"><b title="'+esc(row.title)+'">'+esc(row.title)+'</b>'+
-          '<span>'+svg('folder',15)+'<span>'+folder+'</span><small>v'+row.version+'</small></span></span></button>'+star(row)+'</article>';
-      }).join('');
+      const markup=page.models.map(card).join('');
       const pages=page.total>page.pageSize?'<div class="ml-pages">'+
         control('prev',icon('left')+'Previous','',page.offset?'':'disabled')+
         '<span>'+ (page.offset+1)+'–'+(page.offset+page.models.length)+' of '+page.total+'</span>'+
         control('next','Next'+icon('right'),'',page.offset+page.pageSize<page.total?'':'disabled')+'</div>':'';
-      results.innerHTML='<p role="status" class="ml-count" '+(filter.q||active.length?'':'hidden')+'>'+noun+
-        '</p><div class="ml-grid'+(listView?' ml-list':'')+'">'+markup+'</div>'+pages;
+      results.innerHTML=warning+'<p role="status" class="ml-count" '+(filter.q||active.length?'':'hidden')+'>'+noun+
+        '</p><div class="ml-grid ml-view-'+layout+(layout==='list'?' ml-list':'')+'">'+markup+'</div>'+pages;
       if (selecting) selectionBar();
       const canvases=[...results.querySelectorAll('canvas')];
       const ticket=searchID;
@@ -396,7 +529,7 @@
     async function search() {
       const ticket=++searchID;
       try {
-        const result=demo?demo.list(filter):await call('list',filter);
+        const result=await readPage();
         if (ticket!==searchID) return;
         page=result;
         browse(false,'',true);
@@ -404,11 +537,12 @@
         if (ticket===searchID) notify(safeMessage(error),true);
       }
     }
-    async function section(view) {
-      filter={...defaults,view,sort:filter.sort};
+    async function section(view,folder='') {
+      clearTimeout(timer);
+      filter={...defaults,view,folder,sort:filter.sort};
       advanced=false;
       const ticket=++searchID;
-      const result=demo?demo.list(filter):await call('list',filter);
+      const result=await readPage();
       if (ticket!==searchID) return;
       page=result;
       browse();
@@ -439,7 +573,7 @@
       clearTimeout(timer);
       if (display==='browse') {returnY=dialog.scrollTop;scrollToID=id;}
       const ticket=++searchID;
-      const detail=demo?demo.detail(id):await call('detail',{id});
+      const detail=await readModel(id);
       if (ticket!==searchID) return;
       item=detail;
       version=n||item.version;
@@ -452,10 +586,69 @@
         file.format==='step'?'STEP is preview only. Export an STL, OBJ or mesh 3MF from CAD and add it as a version to slice.':
         file.views.length!==1 || file.views[0].mode!=='mesh'?
           'This file already contains toolpaths. Add the unsliced mesh as a version to slice again.':'';
-      return '<div class="ml-slice-tools">'+(reason?'<p class="ml-help">'+reason+'</p>':'')+
+      return '<div class="ml-slice-tools">'+jobSummary(file,reason)+(reason?'<p class="ml-help">'+reason+'</p>':'')+
         '<div class="ml-actions">'+(reason?'':control('prepare',icon('layer')+'Prepare slice','primary'))+
         control('slices',icon('clock',16)+'Slices for v'+version,'link')+
         control('production',icon('list',16)+'Production','link')+'</div></div>';
+    }
+    function jobSummary(file,sliceBlock) {
+      const {run,slice}=file.activity||{};
+      const warning=activityWarning(item.activityState);
+      const [step,help]=repeatHint(file,item.activityState);
+      if (!run && !slice) {
+        const previous=item.versions.find(v=>v.version<file.version && v.activity?.run);
+        if (previous) return warning+'<div class="ml-recap"><b>No jobs for v'+version+'</b>'+
+          '<p>The last job used an earlier version.</p>'+control('previous-job','View v'+previous.version+' job','link',
+            'data-key="'+previous.version+'"')+'</div>';
+        if (warning||item.archived||sliceBlock) return warning;
+        return '<div class="ml-recap ml-first-step"><h4>'+esc(step)+'</h4><p>'+esc(help)+'</p></div>';
+      }
+      const who=[(run||slice).printer,(run||slice).material].filter(Boolean);
+      if (run) who.push(date(run.at));
+      const recorded=run?.good!==undefined?[run.good+' of '+run.copies+' accepted',value(run.grams)+' g',value(run.minutes)+' min']:
+        run?[count(run.copies,'piece')]:[slice.grams!=null?value(slice.grams)+' g':'',slice.seconds?Math.ceil(slice.seconds/60)+' min':''].filter(Boolean);
+      const repeat=!item.archived && repeatable(file,item.activityState);
+      const message=item.archived||warning||sliceBlock?'':help;
+      return warning+'<section class="ml-recap"><h4>'+(run?'Job':'Latest slice')+' · v'+version+
+        '</h4><b>'+esc(jobLabel(file.activity))+'</b><p>'+esc(who.join(' · '))+'</p>'+
+        (recorded.length?'<p>'+esc(recorded.join(' · '))+'</p>':'')+
+        (message?'<p class="ml-help">'+message+'</p>':'')+'<div class="ml-actions">'+
+        (repeat?control('repeat',svg('restore',17)+'Repeat job','ml-repeat'):'')+
+        (run?control('run','View job','link')+control('history','Job history','link'):'')+
+        (slice&&(!run||slice.id!==run.job)?control('result','View slice','link'):'')+'</div></section>';
+    }
+    async function linkedAction(op,id) {
+      if (demo || selecting) return;
+      clearTimeout(timer);
+      const card=display==='browse',before=card?page.models.find(row=>row.id===id):item;
+      if (!before) return;
+      const pinned=card?before:record();
+      const ticket=++searchID;
+      const fresh=await readModel(before.id);
+      if (ticket!==searchID) return;
+      const file=fresh.versions.find(v=>v.version===pinned.version);
+      if (card) {returnY=dialog.scrollTop;scrollToID=before.id;}
+      item=fresh;
+      version=file?.version||item.version;
+      part=0;
+      const {run,slice}=file?.activity||{};
+      // A change between render and click must never silently retarget a
+      // different file, run or slice, even when its title is identical.
+      if (!file || before.revision!==fresh.revision ||
+          op==='result' && (!slice || pinned.activity?.slice?.id!==slice.id) ||
+          ['run','repeat'].includes(op) && (!run || pinned.activity?.run?.id!==run.id) ||
+          op==='repeat' && (item.archived || !repeatable(file,item.activityState) ||
+            run.job!==pinned.activity.run.job || run.sha256!==pinned.activity.run.sha256)) {
+        showDetail('The model or job changed. Check the latest details before continuing.');
+        return;
+      }
+      if (op==='quick-edit') return edit(true);
+      if (op==='result') return openSlices('recent',{id:slice.id,card});
+      const view={model:item.id,version,title:item.title,tab:['printing','reserved'].includes(run?.status)&&op!=='history'?'schedule':'history'};
+      if (op==='run') view.id=run.id;
+      if (op==='repeat') Object.assign(view,{job:run.job,sha256:run.sha256,repeatOf:run.id,libraryRepeat:{revision:item.revision}});
+      if (op!=='history') view.returnTo=card?'library':'model';
+      openProduction(view);
     }
     function openProduction(view={}) {
       if (demo) return;
@@ -474,13 +667,13 @@
     function openSlices(op,route) {
       if (demo) return;
       if (!window.CircuitSlicing) return notify('Slicing could not load. Reopen the dashboard.',true);
-      const global=op==='jobs'||!!route;
-      if (global && display==='browse') returnY=dialog.scrollTop;
+      const recent=op==='recent',fromLibrary=op==='jobs'||op==='production'||route?.card;
+      if (fromLibrary && display==='browse') returnY=dialog.scrollTop;
       screen('slicing','<div class="sl"></div>');
       slicing=window.CircuitSlicing.mount(find('.sl'),{
-        call,icon,svg,esc,size,safeMessage,dialog,mobile,initial:route?.entry||(op==='prepare'?'prepare':'jobs'),
-        item:global?null:item,file:global?null:record(),
-        back:()=>route?openProduction(route.back):global?load():openItem(item.id,version),
+        call,icon,svg,esc,size,safeMessage,dialog,mobile,initial:route?.entry||(recent?'job':op==='prepare'?'prepare':'jobs'),
+        jobId:route?.id,item:fromLibrary?null:item,file:fromLibrary?null:record(),
+        back:()=>route?.back?openProduction(route.back):fromLibrary?load():openItem(item.id,version),
         production:openProduction,open:openItem
       });
     }
@@ -507,8 +700,11 @@
       const versions=item.versions.map(row=>{
         const label=row.restored?'Restored from v'+row.restored:row.note;
         const time=new Date(row.saved).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+        const job=row.activity?.run||row.activity?.slice;
+        const summary=job?[jobLabel(row.activity),job.printer,job.material].filter(Boolean).join(' · '):'';
         return '<button type="button" data-ml="version" data-version="'+row.version+'" aria-pressed="'+(row.version===version)+'">'+
-          '<b>v'+row.version+'</b><span><strong>'+esc(row.name)+'</strong><small>'+esc(label||time)+'</small></span>'+
+          '<b>v'+row.version+'</b><span><strong>'+esc(row.name)+'</strong><small>'+esc(label||time)+'</small>'+
+          (summary?'<small class="ml-history-job">'+esc(summary)+'</small>':'')+'</span>'+
           '<span class="ml-when">'+date(row.saved)+'</span><span class="ml-version-info">'+
           (row.version===item.version?'<em>Current</em>':size(row.bytes))+'</span>'+icon('right',16)+'</button>';
       }).join('');
@@ -568,40 +764,113 @@
       return '<label>Folder<input name="folder" list="ml-folders" maxlength="160" placeholder="Unfiled" value="'+esc(value)+'" autocomplete="off">'+
         '<small>Choose or type a folder. Use / for subfolders.</small></label>'+suggestions('folders',page.folders);
     }
-    function organize() {
+    function organize(moveOnly=false) {
       returnY=dialog.scrollTop;
-      screen('organize','<div class="ml-form-wrap">'+heading('Organize '+count(selected.size,'model'),control('cancel','Cancel','link'))+
-        '<form class="ml-form" autocomplete="off"><label class="ml-wide">Apply to the selection'+
+      const rows=[...selected.values()];
+      if (!rows.length) return;
+      const review='<details class="ml-review-selection"><summary>Check selected models ('+rows.length+')</summary><ul>'+
+        rows.map(r=>'<li><b>'+esc(r.title)+' · v'+r.version+'</b><small>'+esc(r.folder||'Unfiled')+'</small></li>').join('')+
+        '</ul></details>';
+      screen('organize','<div class="ml-form-wrap">'+heading((moveOnly?'Move ':'Organize ')+count(selected.size,'model'),control('cancel','Cancel','link'))+
+        review+
+        '<form class="ml-form" autocomplete="off">'+(moveOnly?'<input type="hidden" name="operation" value="folder">':
+        '<label class="ml-wide">Apply to the selection'+
         '<select name="operation"><option value="folder">Move to folder</option><option value="tags">Add tags</option>'+
+        (rows.some(r=>r.tags.length)?'<option value="removeTags">Remove tags</option>':'')+
         '<option value="category">Set category</option><option value="favorite">Add to favorites</option>'+
-        '<option value="unfavorite">Remove from favorites</option></select></label>'+
+        '<option value="unfavorite">Remove from favorites</option></select></label>')+
         '<div class="ml-wide ml-delta"></div><div class="ml-wide">'+emptyStatus+
         '<button type="submit" class="btn primary">Apply changes</button></div></form></div>');
       organizeInput('folder');
+      if (moveOnly&&!mobile) find('[name=folder]').focus({preventScroll:true});
+    }
+    function previewMove() {
+      const form=find('.ml-form'),input=form.elements.folder;
+      const unfiled=find('[data-ml=unfiled]').getAttribute('aria-pressed')==='true';
+      const parts=input.value.trim().normalize('NFC').split('/').map(p=>p.trim());
+      const folder=parts.join('/');
+      const invalid=parts.length>6||parts.some(p=>!p||p.length>64||/^(?:\.|\.\.)$|[\\:*?"<>|\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(p));
+      const note=find('.ml-move-preview'),button=form.querySelector('[type=submit]');
+      const same=[...selected.values()].filter(row=>row.folder===folder).length;
+      const moves=selected.size-same;
+      const valid=unfiled?!input.value:!invalid&&folder.length<=160;
+      button.disabled=!valid||!moves||form.inert;
+      button.textContent=valid&&moves?'Move '+count(moves,'model'):'Move models';
+      note.classList.toggle('ml-invalid',!valid&&!!folder);
+      note.textContent=!valid?(folder?'Use up to six names separated by /. Avoid empty names, special characters or names over 64 characters.':
+        'Choose a destination. Select Unfiled to remove the folder.') :
+        !moves?'All selected models are already here.':
+        count(moves,'model')+' → '+(folder||'Unfiled')+(folder&&!page.folders.includes(folder)?' (new folder)':'')+
+        (same?' · '+same+' already here':'');
+      return button.disabled?null:folder;
     }
     function organizeInput(operation) {
       const target=find('.ml-delta');
-      if (operation==='folder') target.innerHTML=folderInput('')+'<p class="ml-help">Leave blank to move to Unfiled.</p>';
+      const submit=target.closest('form').querySelector('[type=submit]');
+      submit.disabled=false;
+      submit.textContent='Apply changes';
+      if (operation==='folder') {
+        target.innerHTML='<label>Destination folder<input name="folder" maxlength="160" autocomplete="off" '+
+          'placeholder="Choose below or type a folder"><small>Use / for subfolders, like Parts/Gears.</small></label>'+
+          '<div class="ml-destinations">'+
+          (filter.folder?control('use-folder',svg('folder',16)+'<span>Current · '+esc(filter.folder)+'</span>'):'')+
+          control('unfiled','Unfiled','','aria-pressed="false"')+'</div>'+
+          (page.folders.length?'<div class="ml-folders ml-picker">'+folderTree('',true)+'</div>':'')+
+          '<p class="ml-move-preview" role="status"></p><small>Only the library folder changes. Originals, versions and job records stay together.</small>';
+        previewMove();
+      }
       else if (operation==='tags') target.innerHTML='<label>Tags to add<input name="tags" required maxlength="542" placeholder="bench, spare">'+
         '<small>Separate tags with commas. Existing tags stay in place.</small></label>';
+      else if (operation==='removeTags') {
+        const tags=new Map();
+        for (const row of selected.values()) for (const tag of row.tags) {
+          const key=tag.toLowerCase();
+          tags.set(key,{tag,n:(tags.get(key)?.n||0)+1});
+        }
+        const list=[...tags.values()].sort((a,b)=>a.tag.localeCompare(b.tag));
+        target.innerHTML='<fieldset class="ml-remove"><legend>Choose up to 16 tags to remove</legend><div>'+
+          list.map(({tag,n})=>'<label><input name="removeTags" type="checkbox" value="'+esc(tag)+'">'+esc(tag)+
+            '<small>'+count(n,'model')+'</small></label>').join('')+'</div></fieldset>'+
+          '<p class="ml-help">Only checked tags are removed. All other tags stay in place.</p>';
+      }
       else if (operation==='category') target.innerHTML='<label>New category<input name="category" list="ml-categories" maxlength="64">'+
         '<small>Leave blank to clear the existing category.</small></label>'+suggestions('categories',page.categories);
       else target.textContent='';
     }
     async function applySelection(form) {
-      const data=Object.fromEntries(new FormData(form)), key=data.operation;
+      const fields=new FormData(form),data=Object.fromEntries(fields), key=data.operation;
+      if (key==='folder') {
+        data.folder=previewMove();
+        if (data.folder===null) return;
+        form.querySelector('[type=submit]').disabled=true;
+      }
+      if (key==='removeTags') {
+        data.removeTags=fields.getAll('removeTags');
+        if (!data.removeTags.length || data.removeTags.length>16) return notify('Choose 1 to 16 tags to remove.',true);
+      }
       const changes=['favorite','unfavorite'].includes(key)?{favorite:key==='favorite'}:
         key==='tags'?{tags:data.tags.split(',').map(s=>s.trim()).filter(Boolean)}:{[key]:data[key]};
-      const {updated}=await call('organize',{items:[...selected.values()],changes});
+      const items=Array.from(selected.values(),({id,revision})=>({id,revision}));
+      // A move is one transaction. Keep Cancel and Back from leaving the
+      // review until the host confirms whether the selection changed.
+      const review=form.closest('.ml-form-wrap');
+      review.inert=true;
+      notify(key==='folder'?'Moving models…':'Saving changes…');
+      let updated;
+      try {({updated}=await call('organize',{items,changes}));}
+      finally {review.inert=false;}
       selected.clear();
       selecting=false;
-      filter={...defaults,view:filter.view==='archive'?'archive':'all'};
+      filter.offset=0;
       returnY=0;
-      await load(false,count(updated,'model')+' updated.');
+      await load(false,count(updated,'model')+' updated.'+(key==='folder'?' Moved to '+(data.folder||'Unfiled')+'.':''));
+      if (key==='folder' && display==='browse' && filter.view!=='archive')
+        find('.ml-notice')?.insertAdjacentHTML('beforeend',control('destination',data.folder?'Open folder':'View Unfiled','link',
+          'data-key="'+esc(data.folder)+'"'));
     }
-    function edit() {
+    function edit(fromCard=false) {
       screen('edit','<div class="ml-form-wrap">'+heading('Edit model',control('cancel','Cancel','link'))+
-        '<form class="ml-form" autocomplete="off">'+
+        '<form class="ml-form" autocomplete="off"'+(fromCard?' data-from-card':'')+'>'+
         '<label class="ml-wide">Model name<input name="title" value="'+esc(item.title)+'" maxlength="120" required></label>'+
         folderInput(item.folder)+
         '<label>Category<input name="category" list="ml-categories" maxlength="64" placeholder="e.g. Fixtures" value="'+esc(item.category)+'"></label>'+
@@ -624,7 +893,9 @@
       find('[data-ml=cancel]').focus();
     }
     async function save(changes,message='Changes saved.') {
+      const fromCard=!!find('form[data-from-card]');
       await call('edit',{id:item.id,revision:item.revision,changes});
+      if (fromCard) return load(false,message);
       await openItem(item.id,version,message);
     }
     async function favorite(b) {
@@ -641,7 +912,7 @@
         b.title=row.favorite?'Remove from favorites':'Add to favorites';
       } else {
         const ticket=++searchID;
-        const result=demo?demo.list(filter):await call('list',filter);
+        const result=await readPage();
         if (ticket!==searchID) return;
         page=result;
         browse(false,'',true);
@@ -751,13 +1022,14 @@
     function closeView() {
       pending=[];
       if (display==='organize') {browse();return;}
-      if (['detail','import','receipt'].includes(display)) return load();
+      if (['detail','import','receipt'].includes(display)||find('form[data-from-card]')) return load();
       if (find('.ml-stale:not(:empty)')) return openItem(item.id,version);
       if (['confirm','edit','new'].includes(display)) showDetail();
     }
     async function click(b) {
       const op=b.dataset.ml;
       switch (op) {
+        case 'repeat':case 'history':case 'run':case 'result':case 'quick-edit':return linkedAction(op,b.dataset.record);
         case 'production':return openProduction(display==='detail'?{model:item.id,version,title:item.title}:{});
         case 'jobs':case 'prepare':case 'slices':return openSlices(op);
         case 'retry':return load();
@@ -780,11 +1052,30 @@
           return;
         }
         case 'pick':find('.ml-input').click();return;
-        case 'layout':
-          listView=!listView;
-          b.innerHTML=icon(listView?'grid':'list',19);
-          b.setAttribute('aria-label',listView?'Show grid view':'Show list view');
-          find('.ml-grid')?.classList.toggle('ml-list',listView);
+        case 'layout':{
+          layout=b.dataset.key;
+          for (const btn of panel.querySelectorAll('[data-ml=layout]'))
+            btn.setAttribute('aria-pressed',String(btn===b));
+          const grid=find('.ml-grid');
+          if (grid) grid.className='ml-grid ml-view-'+layout+(layout==='list'?' ml-list':'');
+          return;
+        }
+        case 'folders':
+          foldersOpen=!foldersOpen;
+          renderFolders();
+          return;
+        case 'folder-node':
+          clearTimeout(timer);
+          if (filter.view==='unfiled') {
+            filter.view='all';
+            for (const el of panel.querySelectorAll('[data-section]'))
+              el.setAttribute('aria-pressed',String(el.dataset.section==='all'));
+          }
+          filter.folder=b.dataset.key;
+          find('[data-choice=folder]').value=filter.folder;
+          filter.offset=0;
+          await search();
+          find('.ml-crumbs [aria-current]')?.focus({preventScroll:true});
           return;
         case 'done':find('.ml-sheet').close();return;
         case 'filters':
@@ -813,6 +1104,15 @@
           if (op==='chip') find('.ml-filter').focus({preventScroll:true});
           clearTimeout(timer);
           return search();
+        case 'readiness':{
+          clearTimeout(timer);
+          filter.show=filter.show===b.dataset.key?'':b.dataset.key;
+          find('[data-choice=show]').value=filter.show;
+          filter.offset=0;
+          await search();
+          find('[data-ml=readiness][data-key="'+b.dataset.key+'"]')?.focus({preventScroll:true});
+          return;
+        }
         case 'section':return section(b.dataset.section);
         case 'clear':return section('all');
         case 'next':case 'prev':
@@ -824,13 +1124,29 @@
           selecting=!selecting;
           return browse();
         case 'select-page':return selectRows(page.models,page.models.every(r=>selected.has(r.id)));
+        case 'move':return organize(true);
+        case 'destination':
+          foldersOpen=!!b.dataset.key;
+          return section(b.dataset.key?'all':'unfiled',b.dataset.key);
+        case 'target-folder':case 'use-folder':case 'unfiled':{
+          const button=find('[data-ml=unfiled]');
+          const chosen=op==='unfiled'&&button.getAttribute('aria-pressed')!=='true';
+          button.setAttribute('aria-pressed',String(chosen));
+          const folder=op==='use-folder'?filter.folder:b.dataset.key||'';
+          find('[name=folder]').value=folder;
+          const picker=find('.ml-picker');
+          if (picker) picker.innerHTML=folderTree(folder,true);
+          if (op==='target-folder') picker.querySelector('[aria-current]').focus({preventScroll:true});
+          previewMove();
+          return;
+        }
         case 'organize':return organize();
         case 'open':
           if (selecting) return selectRows(page.models.filter(r=>r.id===b.dataset.record),selected.has(b.dataset.record));
           return openItem(b.dataset.record);
         case 'matched':return openItem(b.dataset.record,Number(b.dataset.version));
         case 'favorite':return favorite(b);
-        case 'version':version=Number(b.dataset.version);part=0;showDetail();return;
+        case 'previous-job':case 'version':version=Number(b.dataset.version||b.dataset.key);part=0;showDetail();return;
         case 'cancel':
           if (display==='receipt') {showDetail();return;}
           return closeView();
@@ -882,6 +1198,11 @@
       finally {button.disabled=false;}
     });
     panel.oninput=e=>{
+      if (display==='organize'&&e.target.name==='folder') {
+        find('[data-ml=unfiled]').setAttribute('aria-pressed','false');
+        previewMove();
+        return;
+      }
       if (display!=='browse' || e.target.type!=='search') return;
       clearTimeout(timer);
       filter.q=e.target.value;
@@ -920,7 +1241,7 @@
       const sheet=find('.ml-sheet[open]');
       if (sheet) {sheet.close();return true;}
       if (dialog.classList.contains('mv-open')) {find('[data-camera=expand]')?.click();return true;}
-      if (importing) return true;
+      if (importing || display==='organize'&&find('.ml-form-wrap')?.inert) return true;
       if (display==='slicing' || display==='production') {slicing?.back();return true;}
       if (display==='browse' && selecting) {
         selected.clear();
@@ -946,7 +1267,7 @@
       if (!display) return false;
       if (busy || importing || dialog.classList.contains('mv-open')) return false;
       if (display==='slicing' || display==='production') return slicing?.refresh(changed);
-      if (!changed.has('library')) return;
+      if (!changed.has('library') && (!changed.has('jobs') || !['browse','detail'].includes(display))) return;
       if (display==='setup' || display==='failed') {
         if (!first || display==='setup') await load();
         return;
@@ -959,7 +1280,7 @@
       const ticket=searchID;
       const current=()=>ticket===searchID && !busy && !dialog.classList.contains('mv-open') && root.isConnected;
       if (display==='browse') {
-        const [status,results]=await Promise.all([call('status'),call('list',filter)]);
+        const [status,results]=await Promise.all([changed.has('library')?call('status'):storage,readPage()]);
         if (!current()) return false;
         if (!valid(status) || !status.ready) throw Error();
         const complete=page.models.filter(row=>row.tone!==null).length<=panel.querySelectorAll('.ml-cover canvas').length;
@@ -971,9 +1292,13 @@
       }
       if (!['detail','edit','new','confirm'].includes(display)) return;
       if (find('.ml-stale:not(:empty)')) return false;
-      const latest=await call('detail',{id:item.id});
+      const latest=await readModel(item.id);
       if (!current()) return false;
       if (latest.revision===item.revision) {
+        if (display==='detail' && JSON.stringify(latest)!==JSON.stringify(item)) {
+          item=latest;
+          showDetail('',true);
+        }
         if (display==='detail' && record().views[part] && find('.ml-stage .ml-empty:not([role=status])')) await showView();
         return;
       }

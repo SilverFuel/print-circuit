@@ -1,4 +1,5 @@
-// Owner-confirmed production history only. No telemetry or browser-local print records.
+// Booking arithmetic shared with the host, plus owner-confirmed history.
+// No telemetry or browser-local print records.
 (() => {
   'use strict';
   const outcomes=['passed','partial','failed'];
@@ -7,6 +8,49 @@
   const sum=(a,b)=>Number(((a??0)+b).toFixed(6));
   const modelName=run=>run.plate.title||'Untitled model';
   const printerName=run=>run.printer.name||run.printer.model||'Unnamed printer';
+
+  // The host validates all inputs and rechecks stock at booking. The browser
+  // uses these same calculations while the user edits the form, offline.
+  function lineItems(roll,grams,hours,rates) {
+    const {currency,watts,extra}=rates;
+    const positive=n=>Number.isFinite(n)&&n>0&&n<=1_000_000;
+    const priced=roll?.paidIn===currency&&positive(roll.price)&&positive(roll.capacity);
+    const filament=priced?roll.price*grams/roll.capacity:null;
+    const energy=hours*watts*rates.energy/1000;
+    const machine=hours*rates.machine;
+    const labor=rates.minutes*rates.labor/60;
+    const total=filament===null?null:filament+energy+machine+labor+extra;
+    return {currency,filament,energy,machine,labor,extra,total};
+  }
+  const units=n=>Math.round(n*100);
+  function demand(plate,margin) {
+    const base=units(plate.grams);
+    return (base/100===plate.grams?base:Math.ceil(plate.grams*100))+units(margin);
+  }
+  function freeUnits(roll,replacing) {
+    // Imported balances may have fractions of a centigram. Never round up
+    // stock to cover a shortage. Release only this booking on this roll.
+    const balance=units(roll.grams);
+    const returned=replacing?.status==='reserved'&&replacing.roll.id===roll.id?units(replacing.held):0;
+    return balance-Number(balance/100>roll.grams)-units(roll.reserved)+returned;
+  }
+  const freeStock=(roll,replacing)=>freeUnits(roll,replacing)/100;
+  function availability(roll,plate,margin,replacing) {
+    const free=freeUnits(roll,replacing),need=demand(plate,margin);
+    return {held:need/100,available:free/100,left:(free-need)/100,
+      plates:need>0?Math.max(0,Math.floor(free/need)):0};
+  }
+  function comparisonCost(prior,plate,cost) {
+    if (!prior?.outcome||!measured(cost.total)) return null;
+    const {plate:old,outcome}=prior;
+    if (!measured(outcome.cost?.total)||outcome.cost.currency!==cost.currency||
+        old.model!==plate.model||old.version!==plate.version||old.sourceHash!==plate.sourceHash) return null;
+    if (['partial','failed'].includes(prior.status)&&outcome.rejected===plate.copies)
+      return {kind:'retry',total:sum(outcome.cost.total,cost.total)};
+    if (prior.status!=='passed'||old.job!==plate.job||old.sha256!==plate.sha256||
+        outcome.good!==plate.copies||outcome.rejected!==0) return null;
+    return {kind:'repeat',delta:sum(cost.total,-outcome.cost.total)};
+  }
 
   function confirmed(runs) {
     const seen=new Set();
@@ -336,5 +380,7 @@
       root.removeEventListener('change',draw);
     }};
   }
-  window.CircuitProductionInsights=Object.freeze({analyze,mount});
+  const math=Object.freeze({lineItems,demand,freeStock,availability,comparisonCost});
+  if (typeof module==='object'&&module.exports) module.exports=math;
+  else window.CircuitProductionInsights=Object.freeze({analyze,mount,...math});
 })();

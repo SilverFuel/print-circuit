@@ -76,6 +76,33 @@ test('versions are append-only, restore creates a new version, obsolete edits an
   assert.throws(()=>op('restore',{id,revision:3,version:3}),code(400));
 });
 
+test('a mixed folder move changes only the models that move and validates even a no-op revision',t=>{
+  const {op}=make(t);
+  const a=op('import',{name:'Hub.obj',folder:'Wheel / Hub'},tetra(1)).id;
+  const b=op('import',{name:'Rim.obj',folder:'Wheel'},tetra(2)).id;
+  const read=id=>op('detail',{id});
+  const move=(items,folder)=>op('organize',{items:items.map(([id,revision])=>({id,revision})),changes:{folder}});
+  const original=read(a);
+  assert.deepEqual(move([[a,1],[b,1]],' Wheel / Hub '),{updated:1});
+  assert.deepEqual(read(a),original);
+  const moved=read(b);
+  assert.equal(moved.folder,'Wheel/Hub');
+  assert.equal(moved.revision,2);
+  assert.equal(moved.versions.length,1);
+  assert.equal(sha(op('download',{id:b,version:1}).binary),sha(tetra(2)));
+  assert.deepEqual(move([[a,1],[b,2]],'Wheel/Hub'),{updated:0});
+  assert.deepEqual(read(b),moved);
+  assert.deepEqual(move([[a,1]],''),{updated:1});
+  // The second item is already at the target, but an old selection must
+  // still roll back the first move if that second revision is stale.
+  assert.throws(()=>move([[a,2],[b,1]],'Wheel/Hub'),code(409));
+  assert.equal(read(a).folder,'');
+  assert.equal(read(a).revision,2);
+  assert.deepEqual(read(b),moved);
+  assert.deepEqual(move([[a,2],[b,2]],''),{updated:1});
+  assert.equal(op('list',{view:'unfiled'}).total,2);
+});
+
 test('search combines accented names, folder branches, version names, setup, tags, category, favorites and archive',t=>{
   const {op}=make(t);
   const {id}=op('import',{name:'Fraise.obj'},tetra(10));
@@ -185,6 +212,21 @@ test('every catalog operation requires a current direct local owner, exact origi
   const {id,version}=await saved.json();
   const item=await (await send('detail',{id})).json();
   assert.equal(item.versions[0].name,file.name);
+  for (const endpoint of ['list','detail']) {
+    const data={activity:true,...(endpoint==='detail'?{id}:{})};
+    for (const extra of [{'X-Printroom-CSRF':'unexpected'},{'Content-Encoding':'gzip'},{'X-Screen':'paired'}])
+      assert.equal((await send(endpoint,data,null,extra)).status,403);
+    assert.equal((await send('library-'+endpoint,data)).status,403);
+    assert.equal((await send(endpoint,{...data,activity:'yes'})).status,400);
+    assert.equal((await send(endpoint,{...data,token:'forged'})).status,400);
+    const summary=await send(endpoint,data);
+    assert.equal(summary.status,200);
+    assert.equal(summary.headers.get('cache-control'),'no-store');
+    const body=await summary.json();
+    assert.deepEqual(body.activityState,{production:'off',slicing:'available'});
+    assert.deepEqual((body.models||body.versions)[0].activity,{});
+  }
+  for (const name of ['production.sqlite','slices.sqlite','handoffs']) assert(!existsSync(join(dir,name)));
   for (const op of ['download','preview','thumbnail']) {
     const res=await send(op,{id,version});
     assert.equal(res.status,200,op);
@@ -221,6 +263,83 @@ test('bulk organization preserves existing tags and rolls back all models on any
   assert.deepEqual(batch({folder:'Machinery / Press'}),{updated:3});
   assert.equal(op('list',{folder:'Machinery'}).total,3);
   assert(items.every(({id})=>op('detail',{id}).versions.length===1));
+});
+
+test('a tag cleanup removes just the chosen labels, checks every revision and skips unaffected records',t=>{
+  const {op}=make(t);
+  const items=[12,24,36].map(n=>({id:op('import',{name:n+'.obj'},tetra(n)).id,revision:1}));
+  for (const [i,tags] of [['Pin','Hold','Keep'],['PIN','keep'],['Keep']].entries())
+    op('edit',{...items[i],changes:{tags}});
+  const batch=changes=>op('organize',{items,changes});
+  items[0].revision=items[1].revision=2;
+  assert.throws(()=>batch({removeTags:['pin']}),code(409));
+  assert.deepEqual(op('detail',{id:items[0].id}).tags,['Pin','Hold','Keep']);
+  items[2].revision=2;
+  for (const invalid of [{removeTags:[]},{removeTags:['']},{removeTags:['Pin'],favorite:false},
+    {removeTags:['pin'],tags:['other']},{removeTags:['a,b']},{removeTags:Array(17).fill('pin')}])
+    assert.throws(()=>batch(invalid),code(400));
+  assert.deepEqual(batch({removeTags:['PIN','hold']}),{updated:2});
+  assert.deepEqual(items.map(({id})=>op('detail',{id})).map(r=>[r.tags,r.revision,r.version]),
+    [[['Keep'],3,1],[['keep'],3,1],[['Keep'],2,1]]);
+});
+
+test('folder totals and cleanup filters cover nested branches, legacy previews and all pages',t=>{
+  const {dir,op}=make(t);
+  withModelLibrary(dir,l=>l.saveOriginal('Legacy.obj',tetra(90)));
+  const rows=Array.from({length:26},(_,i)=>op('import',{name:'Gear '+i+'.obj',
+    folder:i===25?'Toolshed':i<12?'Tools/Jigs':'Tools/Spare'},tetra(1+i)));
+  const {id}=rows[0];
+  op('import',{name:'New.obj',id,revision:1},tetra(37));
+  op('edit',{id,revision:2,changes:{tags:['green'],category:'Gears'}});
+  const first=op('list',{sort:'versions'});
+  assert.equal(first.models[0].id,id);
+  assert.equal(first.models.length,24);
+  assert.deepEqual(first.models[0].dimensions,[37,10,10]);
+  assert.equal(first.models[0].mode,'mesh');
+  for (const key of ['sha256','setup','description','history','info','geometry','thumbnail','activity'])
+    assert(!Object.hasOwn(first.models[0],key));
+  assert.deepEqual(first.folders,['Tools','Tools/Jigs','Tools/Spare','Toolshed']);
+  assert.deepEqual(first.folderCounts,[25,12,13,1]);
+  assert.equal(op('list',{show:'category'}).total,26);
+  assert.equal(op('list',{show:'untagged',folder:'Tools',q:'gear'}).total,24);
+  assert.equal(op('list',{show:'versions'}).total,1);
+  assert.equal(op('list',{show:'preview'}).models[0].title,'Legacy');
+  assert.equal(op('list',{show:'versions',tag:'green',sort:'oldest'}).models[0].id,id);
+  op('edit',{id,revision:3,changes:{archived:true}});
+  assert.deepEqual(op('list',{view:'archive'}).folderCounts,[1,1]);
+  assert.deepEqual(op('list',{}).folderCounts,[24,11,13,1]);
+  assert.throws(()=>op('list',{show:'all private fields'}),code(400));
+  assert.throws(()=>op('list',{sort:'secret'}),code(400));
+});
+
+test('missing thumbnails and broken preview metadata can be found and rebuilt without rewriting originals',t=>{
+  const {op,db}=make(t);
+  const samples=['Cover','Metadata','Size','Shape','Spare'].map((name,i)=>{
+    const body=tetra(i+10);
+    const {id}=op('import',{name:name+'.obj'},body);
+    return {id,body};
+  });
+  const sql=new DatabaseSync(db);
+  try {
+    sql.prepare('UPDATE model_views SET thumbnail=NULL WHERE original=?').run(samples[0].id);
+    sql.prepare('UPDATE model_views SET info=? WHERE original=?').run('broken',samples[1].id);
+    sql.prepare('UPDATE model_views SET geometry=? WHERE original=?').run(Buffer.from([1]),samples[2].id);
+    sql.prepare('UPDATE model_views SET info=? WHERE original=?').run('{"mode":{"toString":2}}',samples[3].id);
+  } finally {sql.close();}
+  assert.equal(op('list',{q:'obj'}).total,5);
+  assert.equal(op('list',{q:'Spare'}).models[0].dimensions[0],14);
+  assert.equal(op('list',{show:'preview'}).total,4);
+  for (const [i,{id,body}] of samples.slice(0,4).entries()) {
+    const item=op('detail',{id});
+    assert.equal(item.versions[0].views.length,i?0:1);
+    assert.deepEqual(Buffer.from(op('download',{id,version:1}).binary),body);
+    op('index',{id,version:1,revision:item.revision});
+    const after=op('detail',{id});
+    assert.equal(after.version,1);
+    assert.equal(after.versions[0].views[0].count,4);
+    assert.deepEqual(Buffer.from(op('download',{id,version:1}).binary),body);
+  }
+  assert.equal(op('list',{show:'preview'}).total,0);
 });
 
 test('catalog pages sort numerically and clamp after the last result moves to the archive',t=>{

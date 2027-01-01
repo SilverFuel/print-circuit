@@ -7,7 +7,6 @@
   const stateName={reserved:'Reserved',printing:'Printing',passed:'Passed',partial:'Partial',failed:'Failed',cancelled:'Cancelled'};
   const handoffs={approved:'Awaiting host handoff',opened:'Studio open requested',claimed:'File claimed',uncertain:'Check handoff'};
   const active=r=>['reserved','printing'].includes(r.status);
-  const round=n=>Math.round(n*100)/100;
   const number=n=>n.toLocaleString(undefined,{maximumFractionDigits:3});
   const grams=n=>n==null?'Unknown':number(n)+' g';
   const pieces=n=>n+(n===1?' piece':' pieces');
@@ -46,7 +45,7 @@
   }
   const spool=r=>[r.brand,r.material,r.color.toUpperCase(),r.code].filter(Boolean).join(' · ');
   const short=id=>id.slice(0,8);
-  const free=roll=>round(roll.grams-roll.reserved);
+  const free=roll=>window.CircuitProductionInsights.freeStock(roll);
   const amountFields=['watts','energy','machine','labor','minutes','extra'];
   const names={rolls:'Rolls',planner:'Orders',passports:'Passports',calibrations:'Calibrations',projects:'Projects',costPresets:'Rate presets'};
   function mount(root,{call,esc,icon,svg,dialog,mobile,view,safeMessage,stock,accept,workshop,slices,model,library}) {
@@ -86,8 +85,9 @@
       const focused=update&&root.contains(document.activeElement)?document.activeElement:null;
       const action=focused?.dataset.pd,run=focused?.dataset.run;
       const caret=focused?.type==='search'?[focused.selectionStart,focused.selectionEnd]:null;
-      root.innerHTML='<div class="pd-top">'+button('back',icon('arrow')+
-        (view.id||view.job||mode==='compare'?'Production':scope.model?'Model':'Models'),'link')+
+      const backTitle=mode==='quote'?'Booking':view.returnTo==='library'?'Models':view.returnTo==='model'?'Model':
+        view.id||view.job||mode==='compare'?'Production':scope.model?'Model':'Models';
+      root.innerHTML='<div class="pd-top">'+button('back',icon('arrow')+backTitle,'link')+
         '<div class="pd-actions">'+button('reload',svg('restore',16)+'Refresh','link')+'</div></div>'+
         '<div class="pd-message" role="status"></div><div class="pd-stale" role="status"></div>'+html;
       dialog.scrollTop=update?previous:0;
@@ -284,13 +284,15 @@
         button('result',icon('layer')+'View slice and layers')+'</details>';
     }
     function identity(p) {
-      return '<div class="pd-id">'+cover(p)+'<div><b>'+esc(p.title)+'</b><small>v'+p.version+' · Plate 1 · '+pieces(p.copies)+
+      const title=view.libraryRepeat?scope.title:p.title;
+      return '<div class="pd-id">'+cover(p)+'<div><b>'+esc(title)+'</b>'+
+        (title!==p.title?'<small>Saved as '+esc(p.title)+'</small>':'')+'<small>v'+p.version+' · Plate 1 · '+pieces(p.copies)+
         '</small><small>'+esc(p.printerModel)+' · '+p.nozzle+' mm · '+esc(p.material)+'</small></div></div>'+
         p.warnings.map(w=>'<p class="pd-warn">'+esc(w)+'</p>').join('');
     }
-    function snapshot(r) {
+    function snapshot(r, includeIdentity=true) {
       const c=r.outcome?.cost||r.estimate;
-      return '<div class="pd-box">'+identity(r.plate)+
+      return '<div class="pd-box">'+(includeIdentity?identity(r.plate):'')+
         spec([['Printer',r.printer.name],['Booking',windowText(r.start,r.end)],
           ['Setup / turnaround',r.prep+' min / '+r.cool+' min'],['Slice',grams(r.plate.grams)+' · '+duration(r.plate.seconds)],
           ['Roll',spool(r.roll)],[active(r)?'Reserved':'Original hold',grams(r.held)+' incl. '+grams(r.margin)+' extra'],
@@ -407,6 +409,17 @@
     }
     function planForm(p) {
       const from=data.runs.find(r=>r.id===(view.replaces||view.repeatOf));
+      // The library shortcut is a read-only entry to the existing booking
+      // form. Never fall back to a new, unlinked order after a stale click.
+      if (view.libraryRepeat && (!from || from.status!=='passed' || from.plate.job!==p.job ||
+          from.plate.sha256!==p.sha256 || from.plate.sourceHash!==p.sourceHash || from.plate.copies!==p.copies ||
+          from.plate.model!==p.model || from.plate.version!==p.version ||
+          p.model!==scope.model || p.version!==scope.version ||
+          data.runs.some(r=>active(r)&&r.plate.model===p.model&&r.plate.version===p.version))) {
+        set(heading('Check the latest job','A booking or file changed. Nothing has been reserved.')+
+          button('schedule','View schedule')+button('history','Job history'));
+        return;
+      }
       const plan=draft?.plan;
       const printer=draft?.printer??from?.printer.id??'';
       const rolls=data.rolls.filter(r=>r.compatible);
@@ -415,7 +428,7 @@
         watts:0,energy:0,machine:0,labor:0,minutes:0,extra:0};
       const earliest=nextOpening(data.runs,printer,localNow(),p.seconds,from?.prep??5,from?.cool??10,view.replaces).start;
       const start=plan?.start||(view.replaces&&from&&from.start>localNow()?from.start:earliest);
-      const available=r=>round(free(r)+(view.replaces&&from?.roll.id===r.id?from.held:0));
+      const available=r=>window.CircuitProductionInsights.freeStock(r,view.replaces?from:null);
       const options=rolls.map(r=>option(r.id,spool(r)+' · '+grams(available(r))+' free',roll?.id)).join('');
       const same=data.runs.filter(r=>r.plate.job===p.job&&active(r));
       const existing=same.map(r=>rowButton('run','View '+r.status+' run '+short(r.id),r.id)).join('');
@@ -432,7 +445,7 @@
           (prior.length?select('source','Link this new plate',option('','New run','')+prior.map(r=>option(r.id,
             (r.status==='reserved'?'Replace booking':'Retry rejects')+' · '+short(r.id)+' · '+stamp(r.start))).join('')):''))+
         select('rollId','Workshop roll',option('','Choose a matching roll',roll?.id||'')+options)+
-        '<p data-stock>Reserve the Studio estimate and an extra allowance for startup and purge.</p>'+
+        '<div data-stock aria-live="polite"></div>'+
         '<div class="pd-fields">'+station(p,printer,clockInput(Math.ceil(start/minute)*minute))+
         numeric('prep','Prep (min)',plan?.prep??from?.prep??5,1,1440)+
         numeric('cool','Cool and clear (min)',plan?.cool??from?.cool??10,1,1440)+'</div>'+
@@ -445,12 +458,17 @@
         numeric('watts','Average watts',rates.watts)+numeric('energy','Per kWh',rates.energy)+
         numeric('machine','Machine / hour',rates.machine)+numeric('labor','Labor / hour',rates.labor)+
         numeric('minutes','Labor (min)',rates.minutes)+numeric('extra','Extras per plate',rates.extra)+'</div></details>'+
-        '<p data-estimate></p>'+submit('Review booking')+'</form>';
-      set(heading(from?'Check the new run':'Plan production','One reservation covers the entire sliced plate.')+
-        '<div class="pd-pair"><section class="pd-box pd-main">'+fields+'</section><aside class="pd-stack"><div class="pd-box">'+
-        identity(p)+spec([['Studio estimate',grams(p.grams)+' · '+duration(p.seconds)],['Filament',p.filament],['Build plate',p.plate]])+
+        '<div data-estimate aria-live="polite"></div>'+submit('Review booking')+'</form>';
+      const repeat=view.libraryRepeat?'<section class="pd-box pd-repeat"><h4>Last job · '+esc(stamp(from.finished))+'</h4>'+
+        spec([['Accepted',pieces(from.outcome.good)],['Time',number(from.outcome.minutes)+' min'],
+          ['Used',grams(from.outcome.grams)],['Cost',money(from.outcome.cost.total,from.outcome.cost.currency)]])+
+        '<p>Check the roll, printer and rates again. You can review the new cost before you reserve.</p></section>':'';
+      set(heading(view.libraryRepeat?'Repeat job':from?'Check the new run':'Plan production','One reservation covers the entire sliced plate.')+
+        '<div class="pd-pair"><section class="pd-box pd-main">'+(view.libraryRepeat?identity(p):'')+fields+
+        '</section><aside class="pd-stack"><div class="pd-box">'+(view.libraryRepeat?'':identity(p))+
+        spec([['Studio estimate',grams(p.grams)+' · '+duration(p.seconds)],['Filament',p.filament],['Build plate',p.plate]])+
         '<p>'+(p.printerModel==='H2C'?'H2C always requires manual setup and printing in Studio.':
-          'Each P1S run needs fresh owner approval and final confirmation in Studio.')+'</p></div>'+evidence(p)+'</aside></div>');
+          'Each P1S run needs fresh owner approval and final confirmation in Studio.')+'</p></div>'+repeat+evidence(p)+'</aside></div>');
       const form=find('[data-flow=quote]');
       if (form) {
         form.elements.rollId.required=true;
@@ -458,32 +476,101 @@
         showOpening(form);
       }
     }
+    function comparePrice(prior,plate,cost) {
+      if (!prior?.outcome) return '';
+      const comparison=window.CircuitProductionInsights.comparisonCost(prior,plate,cost);
+      if (!comparison) return '<small>Only priced runs in the same currency and on the matching version can be compared.</small>';
+      if (comparison.kind==='retry') return '<small>Last attempt + this retry · '+
+        esc(money(comparison.total,cost.currency))+' estimated for both. Only rejected pieces are being replaced.</small>';
+      const {delta}=comparison;
+      const before=money(prior.outcome.cost.total,cost.currency);
+      const same=before===money(cost.total,cost.currency)||Math.abs(delta)<.0001;
+      return '<small>'+(same?'About the same as the last recorded plate.':
+        esc(money(Math.abs(delta),cost.currency))+(delta>0?' more':' less')+' than the last recorded plate.')+'</small>';
+    }
+    function costPreview(form,roll) {
+      const f=form.elements,plate=data.plate,currency=f.currency.value;
+      const el=find('[data-estimate]');
+      find('.pd-price-editor summary').textContent='Cost rates · '+currency;
+      if (amountFields.some(k=>!f[k].validity.valid)) {
+        el.textContent='Check the cost rates to see an estimate.';
+        return;
+      }
+      const rates={currency};
+      for (const k of amountFields) rates[k]=f[k].valueAsNumber;
+      const cost=window.CircuitProductionInsights.lineItems(roll,plate.grams,plate.seconds/3600,rates);
+      const other=cost.energy+cost.machine+cost.labor+cost.extra;
+      const prior=data.runs.find(v=>v.id===view.repeatOf);
+      const priced=cost.total!==null;
+      const amount=n=>esc(money(n,currency));
+      const excluded=[!cost.machine&&'machine time',!cost.energy&&'power',!cost.labor&&'labor'].filter(Boolean);
+      const note=!roll?'Choose a roll to include filament.':!roll.price||!roll.paidIn?
+        'Add the roll price and currency in Filament.':roll.paidIn!==currency?
+        'Roll price is in '+esc(roll.paidIn)+'. Use matching rates. No currency conversion.':'Check the roll capacity and price.';
+      const metrics=priced?[['Plate estimate',cost.total],['Per piece · '+plate.copies+' planned',cost.total/plate.copies]]:
+        [['Plate estimate',null],['Excluding filament',other]];
+      el.innerHTML='<div class="pd-figures">'+metrics.map(([label,n])=>'<div><small>'+label+'</small><b>'+amount(n)+'</b></div>').join('')+'</div>'+
+        (priced?'<small>Filament '+amount(cost.filament)+' · Other costs '+amount(other)+'. The extra stock is only a hold.</small>':
+          '<small class="pd-low">'+note+'</small>')+
+        (excluded.length?'<small>Excluded at these rates · '+excluded.join(', ')+'.</small>':'')+
+        comparePrice(prior,plate,cost);
+    }
     function stockInfo(form) {
-      const f=form.elements,r=data.rolls.find(r=>r.id===f.rollId.value);
-      const hold=Number(f.margin.value)+Math.ceil(data.plate.grams*100-1e-8)/100;
-      const previous=data.runs.find(v=>v.id===view.replaces);
-      const amount=r?free(r)+(previous?.roll.id===r.id?previous.held:0):0;
-      const el=find('[data-stock]');
-      el.textContent=r?r.code+' · '+grams(hold)+' to hold · '+(hold<=amount?grams(round(amount-hold))+' left free':grams(round(hold-amount))+' short'):
-        'Choose a roll and include extra filament for startup and purge.';
-      el.classList.toggle('pd-low',!!r&&round(amount-hold)<r.low);
-      const zero=['machine','energy','labor'].every(key=>Number(f[key].value)===0);
-      find('[data-estimate]').textContent=(zero?'Only roll and extra costs are included. ':'')+
-        (r&&(!r.price||r.paidIn!==f.currency.value)?'Total will be unpriced. Check roll price and currency.':'Review cost and schedule before reserving.');
-      find('.pd-price-editor summary').textContent='Cost rates · '+f.currency.value;
+      const f=form.elements,plate=data.plate,r=data.rolls.find(r=>r.compatible&&r.id===f.rollId.value);
+      const el=find('[data-stock]'),math=window.CircuitProductionInsights;
+      const replacing=data.runs.find(v=>v.id===view.replaces);
+      const margin=f.margin.valueAsNumber;
+      const amount=roll=>math.availability(roll,plate,margin,replacing);
+      costPreview(form,r);
+      f.rollId.setCustomValidity('');
+      el.classList.remove('pd-low');
+      if (!f.margin.validity.valid) {
+        el.textContent='Check the extra stock. Use grams with up to two decimal places.';
+        return;
+      }
+      if (!r) {
+        const fit=data.rolls.filter(roll=>roll.compatible&&amount(roll).left>=0).length;
+        el.textContent=grams(math.demand(plate,margin)/100)+' needed with allowance · '+(fit?fit+' matching '+(fit===1?'roll has':'rolls have')+' enough.':
+          'No single matching roll has enough free stock.');
+        el.classList.toggle('pd-low',!fit);
+        return;
+      }
+      const {held,available,left,plates}=amount(r);
+      const short=left<0;
+      el.classList.toggle('pd-low',short||left<=r.low);
+      el.innerHTML='<b>'+esc(short?grams(-left)+' short':grams(left)+' left free')+'</b><small>'+
+        esc(grams(available)+' free · '+grams(held)+' to hold, including '+grams(margin)+' extra')+'</small>';
+      if (!short) {
+        el.innerHTML+='<small>'+plates+' full '+(plates===1?'plate':'plates')+' fit at this allowance.'+
+          (left<=r.low?' This booking reaches the low-stock mark.':'')+'</small>';
+        return;
+      }
+      f.rollId.setCustomValidity('Choose a roll with enough free stock to cover this plate.');
+      const options=data.rolls.filter(v=>v.compatible&&v.id!==r.id&&amount(v).left>=0);
+      // Never pool remnants or silently substitute a different color or brand.
+      const alt=options.find(v=>v.color===r.color&&v.brand===r.brand)||options.find(v=>v.color===r.color)||options[0];
+      if (!alt) {
+        el.innerHTML+='<small>No matching roll covers this plate. Check your remaining stock in Filament.</small>';
+        return;
+      }
+      el.innerHTML+='<small>'+(alt.color!==r.color?'Different color. ':'')+(alt.brand!==r.brand?'Different brand. ':'')+
+        'Check the roll before switching.</small>'+button('choose-roll','Use '+esc(spool(alt))+' · '+grams(amount(alt).available)+' free',
+          'pd-alternative','data-roll="'+esc(alt.id)+'"');
     }
     function confirmation(quote) {
       mode='quote';
       const c=quote.estimate;
       set(heading('Review booking','Nothing has been reserved yet.')+'<div class="pd-pair">'+
-        '<section class="pd-box pd-main"><h4>'+esc(quote.printer.name)+'</h4><p>'+esc(windowText(quote.start,quote.end))+'</p>'+
+        '<section class="pd-box pd-main">'+(view.libraryRepeat?identity(quote.plate):'')+
+        '<h4>'+esc(quote.printer.name)+'</h4><p>'+esc(windowText(quote.start,quote.end))+'</p>'+
         spec([['Roll',quote.roll.code],['Stock to hold',grams(quote.held)],['Estimated cost',money(c.total,c.currency)],
           ['Cost per piece',money(c.total===null?null:c.total/quote.plate.copies,c.currency)]])+
+        comparePrice(data.runs.find(r=>r.id===draft.plan.repeatOf),quote.plate,c)+
         '<p>Setup and turnaround are included in the booking. This does not start a print or give approval.</p>'+
         '<form data-flow="reserve">'+consent(draft.replaces?'Replace the previous hold with this plate and reserve the updated amount.':
           'I checked the time, stock and estimated cost for this plate.')+
         '<div class="pd-actions">'+button('edit','Edit')+submit(draft.replaces?'Replace booking':'Reserve run')+'</div></form></section>'+
-        '<aside class="pd-stack">'+snapshot(quote)+'</aside></div>');
+        '<aside class="pd-stack">'+snapshot(quote,!view.libraryRepeat)+'</aside></div>');
     }
 
     function draw(update=false) {
@@ -522,6 +609,8 @@
       if (busy) return;
       if (stale&&mode==='quote') return lock(load);
       if (mode==='quote'||mode==='compare') return draw();
+      if (!data || view.returnTo==='library') return library();
+      if (view.returnTo==='model') return model(scope.model,scope.version);
       if (view.id||view.job) return home();
       if (scope.model) return model(scope.model,scope.version);
       library();
@@ -547,6 +636,13 @@
       if (stale&&!['reload','home','edit','back','run','schedule','history','insights','all'].includes(action))
         return notify('Refresh and check the latest booking before continuing.',true);
       switch (action) {
+        case 'choose-roll':{
+          const form=b.form;
+          form.elements.rollId.value=b.dataset.roll;
+          stockInfo(form);
+          form.elements.rollId.focus();
+          return;
+        }
         case 'reload':draft=undefined;return load();
         case 'home':return home();
         case 'all':return viewAll();
@@ -583,6 +679,7 @@
       for (const k of amountFields) rates[k]=Number(f[k]);
       const plan={rates,rollId:f.rollId,start:instant(f.start),prep:+f.prep,cool:+f.cool,margin:+f.margin};
       const result={...entry(),plan,printer:f.printer,revision:data.revision};
+      if (view.libraryRepeat) result.libraryRevision=view.libraryRepeat.revision;
       const prior=data.runs.find(r=>r.id===f.source);
       if (view.replaces||prior?.status==='reserved') {
         result.replaces=view.replaces||prior.id;
@@ -641,6 +738,7 @@
       try { await fn(); }
       catch (e) {
         if (!ready()||e.name==='AbortError') return;
+        if (view.libraryRepeat) clearConsent();
         if (!find('.pd-message')) set(heading('Production'));
         notify(safeMessage(e),true);
       } finally {
@@ -669,7 +767,11 @@
         if (field!==form.elements.confirmed) form.elements.confirmed.checked=false;
         count(form);
       }
-      if (form?.dataset.flow==='quote') stockInfo(form);
+      if (form?.dataset.flow==='quote') {
+        if (['rollId','margin'].includes(field.name)) stockInfo(form);
+        else if (field.name==='currency'||amountFields.includes(field.name))
+          costPreview(form,data.rolls.find(r=>r.compatible&&r.id===form.elements.rollId.value));
+      }
       if (['quote','move'].includes(form?.dataset.flow)&&['printer','start','prep','cool'].includes(field.name)) showOpening(form);
     });
     on('focusin',event=>{
@@ -690,8 +792,10 @@
         const p=data.presets[Number(input.value)];
         for (const k of ['currency','watts','energy','machine','labor']) f[k].value=p[k];
         f.extra.value=p.pack;
+        stockInfo(form);
       }
-      stockInfo(form);
+      // The input event already updated the preview. Replacing the roll
+      // suggestion here on field blur would cancel the click that caused it.
     });
 
     // Keep draft quantities during a lock or interruption. An acknowledgement

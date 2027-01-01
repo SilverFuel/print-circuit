@@ -15,7 +15,7 @@
   const material=s=>s.replace(/ @BBL.*/,'');
   const regular=['layerHeight','infill','walls','scale','copies','rotateX','rotateY','rotateZ'];
   const terms=['machine','process','filament','plate','support'];
-  function mount(root,{call,icon,svg,esc,size,safeMessage,dialog,mobile,initial,item,file,back:exit,open,production}) {
+  function mount(root,{call,icon,svg,esc,size,safeMessage,dialog,mobile,initial,item,file,jobId,back:exit,open,production}) {
     const find=selector=>root.querySelector(selector);
     const button=(op,label,cls='',extra='')=>'<button type="button" class="btn '+cls+'" data-sl="'+op+'" '+extra+'>'+label+'</button>';
     const queue=()=>button('jobs',icon('list')+'All slices');
@@ -748,7 +748,7 @@
       if (page.file) return locked(start);
       if (find('.sl-editor:not([hidden])')) return locked(()=>store(formState.profile?'update':'save'));
     });
-    go(linked?initial:{kind:initial,item,file});
+    go(linked?initial:{kind:initial,item,file,id:jobId});
     return {back,refresh,busy:()=>busy,dispose() { events.abort(); stop(); }};
   }
   window.CircuitSlicing=Object.freeze({mount});

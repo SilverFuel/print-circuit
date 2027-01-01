@@ -3,6 +3,7 @@
 import {randomUUID} from 'node:crypto';
 import {recordText} from './production-records.mjs';
 import {fields,requireValue} from './model-errors.mjs';
+import math from './public/production-insights.js';
 
 const minute=60_000;
 const currencies=['USD','CAD','EUR','GBP','AUD','NZD','JPY','INR'];
@@ -24,7 +25,7 @@ const measured=n=>amount(n) && units(n)/100===n;
 // posting a measured quantity rather than silently rounding the old balance.
 const adjust=(balance,delta)=>Number.isSafeInteger(units(balance)) && units(balance)/100===balance
   ?(units(balance)+units(delta))/100:balance+delta;
-const demand=(plate,margin)=>(measured(plate.grams)?units(plate.grams):Math.ceil(plate.grams*100))+units(margin);
+const {demand}=math;
 
 function materialName(name) {
   return typeof name==='string'?name.trim().toUpperCase().replace(/\s+/g,' '):'';
@@ -49,14 +50,7 @@ export function quote(roll,plate,rates,actual=null) {
   requireValue(amount(grams) && amount(hours) &&
     (actual===null?Number.isFinite(plate?.seconds):amount(actual?.minutes)),
     'Check the material and print time.');
-  const {currency,watts,extra}=rates;
-  const priced=roll?.paidIn===currency && amount(roll.price) && roll.price>0 && amount(roll.capacity) && roll.capacity>0;
-  const filament=priced?roll.price*grams/roll.capacity:null;
-  const energy=hours*watts*rates.energy/1000;
-  const machine=hours*rates.machine;
-  const labor=rates.minutes*rates.labor/60;
-  const total=filament===null?null:filament+energy+machine+labor+extra;
-  return {currency,filament,energy,machine,labor,extra,total};
+  return math.lineItems(roll,grams,hours,rates);
 }
 
 // Bulk read for availability displays. Values in this map are centigrams.

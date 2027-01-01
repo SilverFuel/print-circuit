@@ -73,6 +73,23 @@ def check(browser, origin):
         page.locator('[data-sl=plan]').click()
         form = flow(page, 'quote')
         form.locator('[name=rollId]').select_option('track')
+        expect(form.locator('[data-stock]')).to_contain_text('120 g free')
+        if manual:
+            # The other roll has enough, but the local preview must not
+            # add the balances together or switch without confirmation.
+            count_before = requests.count('production-quote')
+            form.locator('[name=margin]').fill('120')
+            expect(form.locator('[data-stock]')).to_contain_text('5.25 g short')
+            expect(form.locator('[data-stock]')).to_contain_text('Different color. Different brand.')
+            expect(form.locator('[name=rollId]')).to_have_value('track')
+            expect(form.locator('[data-pd=choose-roll]')).to_contain_text('Backup')
+            act(page, 'choose-roll')
+            expect(form.locator('[name=rollId] option:checked')).to_contain_text('Backup')
+            expect(form.locator('[data-stock]')).to_contain_text('74.75 g left free')
+            expect(form.locator('[data-pd=choose-roll]')).to_have_count(0)
+            assert requests.count('production-quote') == count_before
+            form.locator('[name=margin]').fill('2')
+            form.locator('[name=rollId]').select_option('track')
         form.locator('[name=printer]').select_option(index=1)
         form.locator('[type=submit]').click()
         submit(page, 'reserve')
@@ -126,6 +143,8 @@ def check(browser, origin):
     replacement = flow(a, 'quote')
     expect(replacement).to_contain_text('Replace pending booking')
     expect(replacement.locator('[name=rollId]')).to_have_value('track')
+    expect(replacement.locator('[data-stock]')).to_contain_text('120 g free')
+    expect(replacement.locator('[data-stock]')).to_contain_text('112.75 g left free')
     # Choosing a time in the past offers a new slot without submitting.
     replacement.locator('[name=start]').fill('2020-01-02T08:30')
     expect(replacement.locator('.pd-opening')).to_contain_text('Next opening')
@@ -161,6 +180,12 @@ def check(browser, origin):
     expect(b.locator('.pd-empty')).to_contain_text('No runs scheduled')
     tab(b, 'rolls')
     expect(b.locator('.sp-row')).to_contain_text('30 g reserved · 120 g free')
+    tab(a, 'rolls')
+    a.locator('[data-supply=add]').click()
+    for key, value in [('brand', 'Backup'), ('grams', '200'), ('price', '22'), ('color', '#3377aa')]:
+        a.locator('.sp-page [name=' + key + ']').fill(value)
+    a.locator('.sp-page [type=submit]').click()
+    expect(a.locator('.sp-row')).to_have_count(2)
     choose(a, manual=True)
     expect(a.locator('.pd-next')).to_contain_text('H2C is manual only')
     expect(a.locator('[data-pd=review],[data-pr=approve]')).to_have_count(0)

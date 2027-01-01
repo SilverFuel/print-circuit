@@ -12,6 +12,7 @@ import {fixtureInstallation,fixturePlate,settings} from './slice-fixture.mjs';
 import {runInNewContext} from 'node:vm';
 import {LibraryError} from '../model-errors.mjs';
 import {held,holds,matchesMaterial,quote,reserve,transition,validateHolds} from '../production-engine.mjs';
+import preview from '../public/production-insights.js';
 
 const window={};
 for (const module of ['passports','planner'])
@@ -64,6 +65,50 @@ test('standard material aliases match, specialty stock requires the actual profi
     ['PLA','Bambu PLA Basic','PLA-CF'],['PLA','Bambu PLA Matte','PLA'],['PLA','Generic PLA-CF','PLA'],
     ['PLA-CF','Generic PLA','PLA'],['PLA','Generic PLA','PETG']])
     assert(!matchesMaterial({material:stock},{material,filament}));
+});
+
+test('the preview and the host agree on a plate hold, fine balances and released stock',()=>{
+  const sample={...plate,grams:5.252};
+  const low={...roll,grams:15.459,reserved:10};
+  const choose=(r,replacing)=>preview.availability(r,sample,.2,replacing);
+  assert.equal(preview.freeStock(low),5.45);
+  assert.equal(preview.freeStock({...low,grams:10.009}),0);
+  assert.deepEqual(choose(low),{held:5.46,available:5.45,left:-.01,plates:0});
+  assert.deepEqual(choose({...low,grams:15.46}),{held:5.46,available:5.46,left:0,plates:1});
+  const prior={roll,held:6,status:'reserved'};
+  assert.equal(preview.freeStock(low,prior),11.45);
+  assert.deepEqual(choose(low,prior),{held:5.46,available:11.45,left:5.99,plates:2});
+  assert.deepEqual(choose(low,{...prior,status:'cancelled'}),choose(low));
+  assert.deepEqual(choose({...low,id:'blue'},prior),choose(low));
+  for (const grams of [.01,.07,.29,1.1,2.5101,10.041,5.252,7.25,9.99,12.01,24.895]) {
+    const p={...plate,grams},s=state(),margin=.2;
+    const q=preview.availability({...roll,reserved:0},p,margin);
+    const run=book(s,{margin},p);
+    assert.equal(q.held,run.held);
+    assert.equal(q.left,Math.round((roll.grams-run.held)*100)/100);
+    assert.equal(q.plates,Math.floor(20000/Math.round(run.held*100)));
+    assert.deepEqual(preview.lineItems(roll,grams,p.seconds/3600,rates),quote(roll,p,rates));
+  }
+});
+
+test('repeat and replacement estimates use the recorded cost only on matching versions and currencies',()=>{
+  const cost=quote(roll,plate,rates);
+  const prior={status:'passed',plate,outcome:{cost:{...cost,total:5.51},good:4,rejected:0}};
+  const compare=(run=prior,p=plate,c=cost)=>preview.comparisonCost(run,p,c);
+  assert.deepEqual(compare(),{kind:'repeat',delta:-.25});
+  assert.deepEqual(compare(prior,plate,{...cost,total:6.51}),{kind:'repeat',delta:1});
+  for (const change of [{model:randomUUID()},{job:randomUUID()},{version:3},{sourceHash:'c'.repeat(64)},
+    {sha256:'c'.repeat(64)},{copies:3}]) assert.equal(compare(prior,{...plate,...change}),null);
+  for (const c of [{...cost,currency:'JPY'},{...cost,total:null},quote({...roll,price:0},plate,rates)])
+    assert.equal(compare(prior,plate,c),null);
+  const failed={...prior,status:'failed',outcome:{...prior.outcome,good:0,rejected:4}};
+  assert.deepEqual(compare(failed),{kind:'retry',total:10.77});
+  const partial={...failed,status:'partial',outcome:{...failed.outcome,good:2,rejected:2}};
+  assert.equal(compare(partial),null);
+  const retry={...plate,job:randomUUID(),sha256:'d'.repeat(64),copies:2};
+  assert.deepEqual(compare(partial,retry),{kind:'retry',total:10.77});
+  assert.equal(compare(partial,{...retry,version:3}),null);
+  assert.equal(compare({...failed,outcome:{...failed.outcome,cost:{currency:'USD',total:null}}}),null);
 });
 
 test('legacy copies and open plates share the same roll without multiplying plate mass by copies',()=>{

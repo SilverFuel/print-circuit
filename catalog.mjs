@@ -49,12 +49,13 @@ function edits(input) {
   return out;
 }
 function options(data) {
-  fields(data,['q','category','folder','tag','format','sort','view','offset']);
+  fields(data,['q','category','folder','tag','format','sort','view','show','offset']);
   const o = {};
-  for (const [k,n] of Object.entries({q:160,category:64,folder:160,tag:32,format:12,sort:10,view:12}))
+  for (const [k,n] of Object.entries({q:160,category:64,folder:160,tag:32,format:12,sort:10,view:12,show:12}))
     if (k in data) o[k] = text(data[k],n);
   requireValue(['all','favorites','archive','unfiled'].includes(o.view ?? 'all') &&
-    ['recent','name','added','size'].includes(o.sort ?? 'recent') &&
+    ['recent','name','added','size','versions','oldest','job'].includes(o.sort ?? 'recent') &&
+    ['','untagged','category','preview','versions','sliced','jobs','passed','repeat','next','active','review'].includes(o.show ?? '') &&
     ['','stl','3mf','gcode','gcode.3mf','obj','step'].includes(o.format ?? ''));
   o.offset = data.offset ?? 0;
   requireValue(Number.isSafeInteger(o.offset) && o.offset >= 0 && o.offset % 24 === 0);
@@ -128,7 +129,21 @@ function attach(db,row,folder,note) {
 function plain(row) {
   return {...row,tags:JSON.parse(row.tags),archived:!!row.archived,favorite:!!row.favorite};
 }
-function* cards(db,searching) {
+// A missing or damaged derivative is repairable from the original. Never
+// let one bad preview hide unrelated files or present a partial set of plates.
+function previewInfo(text,geometryBytes) {
+  if (!text) return null;
+  let info;
+  try {info=JSON.parse(text);} catch {return null;}
+  if (typeof info?.mode!=='string') return null;
+  const stride={mesh:9,paths:6,wire:6,points:3}[info.mode];
+  if (!Number.isInteger(stride) || !Number.isSafeInteger(info.count) || info.count<1 ||
+      info.count*stride*Float32Array.BYTES_PER_ELEMENT!==geometryBytes ||
+      !Array.isArray(info.dimensions) || info.dimensions.length!==3 ||
+      !info.dimensions.every(n=>Number.isFinite(n)&&n>=0)) return null;
+  return info;
+}
+function* cards(db,searching,activity) {
   if (!installed(db)) {
     for (const row of db.prepare('SELECT id,name,format,bytes,saved_at FROM originals').iterate()) yield legacy(row);
     return;
@@ -140,11 +155,18 @@ function* cards(db,searching) {
        JOIN originals f ON h.original=f.id WHERE h.model=i.id) || ' ' ||
     coalesce((SELECT group_concat(coalesce(info->>'printer','')||' '||coalesce(info->>'material','')||
        ' '||coalesce(info->>'process',''),' ') FROM model_views
-       WHERE original IN (SELECT original FROM model_versions WHERE model=i.id)), '') AS history` : '';
-  for (const row of db.prepare('SELECT i.*,o.name,o.bytes,o.format,p.tone'+history+
+       WHERE original IN (SELECT original FROM model_versions WHERE model=i.id) AND json_valid(info)), '') AS history` : '';
+  // SQLite gets BLOB lengths from the record header without reading the bytes.
+  for (const row of db.prepare('SELECT i.*,o.name,o.bytes,o.format,o.sha256,p.tone,p.info,'+
+    'length(p.geometry) AS geometryBytes,length(p.thumbnail) AS coverBytes'+history+
     ' FROM model_items i JOIN model_versions v ON v.model=i.id AND v.version=i.version'+
-    ' JOIN originals o ON o.id=v.original LEFT JOIN model_views p ON p.original=o.id AND p.part=0').iterate())
-    yield plain(row);
+    ' JOIN originals o ON o.id=v.original LEFT JOIN model_views p ON p.original=o.id AND p.part=0').iterate()) {
+    const {sha256,info,geometryBytes,coverBytes,...card}=row;
+    const view=previewInfo(info,geometryBytes);
+    if (!view || !coverBytes) card.tone=null;
+    yield {...plain(card),dimensions:view?.dimensions,mode:view?.mode,approximate:!!view?.approximation,
+      ...(activity?{activity:activity.lookup(card.id,card.version,sha256,!card.archived && card.tone!==null)}:{})};
+  }
   for (const row of db.prepare(unlinked).iterate()) yield legacy(row);
 }
 function getItem(db,id) {
@@ -164,12 +186,14 @@ function history(db,item) {
     const row = db.prepare('SELECT name,bytes,format,sha256,saved_at AS saved FROM originals WHERE id=?').get(item.id);
     return [{...row,version:1,note:'',restored:null,views:[],tone:null}];
   }
-  const views = db.prepare('SELECT info,tone FROM model_views WHERE original=? ORDER BY part');
+  const views = db.prepare('SELECT part,info,tone,length(geometry) AS geometryBytes FROM model_views WHERE original=? ORDER BY part');
   return db.prepare('SELECT v.version,v.original,v.saved,v.note,v.restored,o.name,o.bytes,o.format,o.sha256 '+
     'FROM model_versions v JOIN originals o ON o.id=v.original WHERE v.model=? ORDER BY v.version DESC')
     .all(item.id).map(({original,...version})=>{
       const rows=views.all(original);
-      return {...version,views:rows.map(row=>JSON.parse(row.info)),tone:rows[0]?.tone ?? null};
+      const parts=rows.map((row,i)=>row.part===i && previewInfo(row.info,row.geometryBytes));
+      if (!parts.every(Boolean)) return {...version,views:[],tone:null};
+      return {...version,views:parts,tone:rows[0]?.tone ?? null};
     });
 }
 function originalFor(db,id,version) {
@@ -271,34 +295,48 @@ function organize(directory,data) {
   fields(data,['items','changes']);
   requireValue(Array.isArray(data.items) && data.items.length && data.items.length<=100,
     'Choose between 1 and 100 models.');
-  fields(data.changes,['tags','folder','category','favorite']);
-  const changes = edits(data.changes);
-  requireValue(Object.keys(changes).length===1);
+  fields(data.changes,['tags','removeTags','folder','category','favorite']);
+  requireValue(Object.keys(data.changes).length===1);
+  const removing=Object.hasOwn(data.changes,'removeTags');
+  const changes = edits(removing?{tags:data.changes.removeTags}:data.changes);
   if (changes.tags) requireValue(changes.tags.length,'Enter at least one tag.');
   return write(directory,db=>{
     const seen = new Set();
+    let updated=0;
     for (const target of data.items) {
       fields(target,['id','revision']);
       requireValue(!seen.has(target.id));
       seen.add(target.id);
       let delta = changes;
+      // Check every revision even when some selected models are already
+      // there. A no-op must not change their versions or modification dates.
+      if (Object.hasOwn(changes,'folder') && current(db,target.id,target.revision).folder===changes.folder) continue;
       if (changes.tags) {
         const prior=current(db,target.id,target.revision);
-        const merged=new Map([...prior.tags,...changes.tags].map(tag=>[tag.toLowerCase(),tag]));
+        const merged=new Map(prior.tags.map(tag=>[tag.toLowerCase(),tag]));
+        for (const tag of changes.tags) {
+          if (removing) merged.delete(tag.toLowerCase());
+          else merged.set(tag.toLowerCase(),tag);
+        }
+        if (removing && merged.size===prior.tags.length) continue;
         delta=edits({tags:[...merged.values()]});
       }
       update(db,target,delta);
+      updated++;
     }
-    return {updated:seen.size};
+    return {updated};
   });
 }
 
-export function catalogOperation(directory,op,data,bytes) {
+export function catalogOperation(directory,op,data,bytes,activity) {
   if (op === 'organize') return organize(directory,data);
   if (op === 'import') return importFile(directory,data,bytes);
   if (op === 'list') {
     const filters = options(data);
-    return accessLibrary(directory,false,db=>query.search(cards(db,!!filters.q),filters));
+    const reviewable=activity?.state.production==='on' && activity.state.slicing==='available';
+    const result=accessLibrary(directory,false,db=>query.search(cards(db,!!filters.q,activity),filters,reviewable));
+    if (activity) result.activityState=activity.state;
+    return result;
   }
   fields(data,['id','version','part','revision','changes']);
   validID(data.id);
@@ -337,7 +375,11 @@ export function catalogOperation(directory,op,data,bytes) {
     if (op === 'detail') {
       fields(data,['id']);
       const item = getItem(db,data.id);
-      return {...item,versions:history(db,item)};
+      const versions=history(db,item);
+      if (!activity) return {...item,versions};
+      for (const row of versions)
+        row.activity=activity.lookup(item.id,row.version,row.sha256,!item.archived && row.views.length>0);
+      return {...item,versions,activityState:activity.state};
     }
     fields(data,op === 'preview' ? ['id','version','part'] : ['id','version']);
     const original = originalFor(db,data.id,data.version);

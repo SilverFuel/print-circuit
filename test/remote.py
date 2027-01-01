@@ -128,6 +128,23 @@ def mobile(browser, proxy):
                                viewport=dict(width=390, height=844), reduced_motion='reduce')
 
 
+def worker_activated(page):
+    # Chrome can resolve ready while the worker is still activating.
+    # Require the actual library worker to finish within the same five seconds.
+    assert page.evaluate("""() => Promise.race([
+        navigator.serviceWorker.ready.then(async reg => {
+            const worker = reg.active;
+            if (worker?.state === 'activating') {
+                await new Promise(done => worker.addEventListener('statechange', done, {once: true}));
+            }
+            return reg.scope === location.origin + '/' && reg.active === worker &&
+                   worker?.scriptURL === location.origin + '/mobile-sw.js' &&
+                   worker.state === 'activated';
+        }),
+        new Promise(done => setTimeout(() => done(false), 5000))
+    ])""")
+
+
 def external_link(browser, proxy):
     # A genuine top-level link click from a synthetic chat page. No outside
     # site is contacted, and the browser supplies its own navigation headers.
@@ -170,10 +187,7 @@ def external_link(browser, proxy):
             assert not any(method != 'GET' or '/api/' in url for method, url in requests)
             assert not ctx.cookies(SITE)
             if attempt == 0:
-                assert page.evaluate("""async()=>Promise.race([
-                  navigator.serviceWorker.ready.then(reg=>reg.active?.state==='activated'),
-                  new Promise(r=>setTimeout(()=>r(false),5000))
-                ])""")
+                worker_activated(page)
     finally:
         ctx.close()
 
@@ -202,9 +216,7 @@ def check(browser, phone_browser, origin, proxy, name):
     assert phone.evaluate("!document.cookie.includes('PrintCircuitOwner')")
     expect(phone.locator('.ml-open canvas[data-ready=true]')).to_have_count(1)
     if name in ('chrome', 'chromium', 'edge'):
-        assert phone.evaluate("""async()=>Promise.race([
-          navigator.serviceWorker.ready.then(()=>true), new Promise(r=>setTimeout(()=>r(false),5000))
-        ])""")
+        worker_activated(phone)
         assert phone.evaluate('async()=>!(await caches.keys()).length')
     assert '/api/remember' in calls
     # A fresh window must prove device ownership again. Do not reuse a
