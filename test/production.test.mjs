@@ -25,7 +25,7 @@ async function status(result,code=409) {
   const resp=await result;
   assert.equal(resp.status,code,await resp.text());
 }
-async function owner(t,{grams=100,enable=true,copies=1,machine='P1S'}={}) {
+async function owner(t,{grams=100,enable=true,copies=1,machine='P1S',freshConnections=false}={}) {
   const folder=mkdtempSync(join(tmpdir(),'Production ledger '));
   const directory=join(folder,'models.local');
   const fake=printFixture();
@@ -50,15 +50,16 @@ async function owner(t,{grams=100,enable=true,copies=1,machine='P1S'}={}) {
     }});
   let app,origin,instance;
   t.after(async()=>{await app?.close();rmSync(folder,{recursive:true,force:true});});
+  const transportHeaders=freshConnections?{Connection:'close'}:{};
   const restart=async()=>{
     await app?.close();
     app=launch();
     origin='http://127.0.0.1:'+await app.listen();
-    ({instance}=await (await fetch(origin+'/api/state')).json());
+    ({instance}=await (await fetch(origin+'/api/state',{headers:transportHeaders})).json());
   };
   await restart();
   const post=(op,data={},headers={})=>fetch(origin+'/api/models/'+op,{method:'POST',headers:{
-    Origin:origin,'Content-Type':'application/json','X-Printroom':'1','X-Printroom-Instance':instance,...headers},
+    ...transportHeaders,Origin:origin,'Content-Type':'application/json','X-Printroom':'1','X-Printroom-Instance':instance,...headers},
     body:JSON.stringify(data)});
   const ok=async(op,data)=>{
     const response=await post(op,data);
@@ -310,7 +311,8 @@ test('new versions and restored bytes never inherit a successful job from anothe
 });
 
 test('Can repeat checks the full library before paging and drops archived or resliced plates',async t=>{
-  const {directory,ok,job,start,inspection,change,release,queue}=await owner(t);
+  // The synchronous imports can outlast an idle HTTP socket on slower runners.
+  const {directory,ok,job,start,inspection,change,release,queue}=await owner(t,{freshConnections:true});
   const {id,grant}=await start();
   await change(inspection(id));
   await release(grant);
