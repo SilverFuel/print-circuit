@@ -64,16 +64,47 @@ jobs:
         run: |
           ./launcher/package.ps1
           ./test/package.ps1
+
+  # Give browser batches separate loopback sockets and browser processes.
+  browsers:
+    name: Windows browsers (${{ matrix.batch }})
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: ['0', '1', '2', 'cross-browser', 'firefox-reconnect']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install browser test tooling
+        run: python -m pip install playwright==1.61.0
       - name: Check the board in Chrome with sample printers
+        if: matrix.batch != 'cross-browser' && matrix.batch != 'firefox-reconnect'
+        env:
+          BATCH: ${{ matrix.batch }}
         run: |
-          python -m pip install playwright==1.61.0
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($test in Get-ChildItem -File -Path 'test/*.py') {
-            python -B $test.FullName
+          $tests = @(Get-ChildItem -File -Path 'test/*.py' | Sort-Object Name)
+          if ($tests.Count -lt 3) { throw 'Expected three nonempty browser batches' }
+          for ($i = [int]$env:BATCH; $i -lt $tests.Count; $i += 3) {
+            Write-Host $tests[$i].Name
+            python -B $tests[$i].FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - name: Check Edge, Firefox and WebKit with sample printers
+        if: matrix.batch == 'cross-browser'
         run: |
           python -m playwright install firefox webkit
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B test/browsers.py edge firefox webkit
+      - name: Check Firefox pairing, reconnect and interrupted sessions
+        if: matrix.batch == 'firefox-reconnect'
+        run: |
+          python -m playwright install firefox
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B test/reconnect.py firefox

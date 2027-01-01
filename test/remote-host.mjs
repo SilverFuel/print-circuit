@@ -20,17 +20,20 @@ const makeApp=()=>hostFixture(folder,transport,0,fixture?.options,restartable?ow
 let app=makeApp();
 modelStatus(dir,true);
 catalogOperation(dir,'import',{name:'Stand.obj',folder:'Workshop'},tetra);
+// Reuse a bounded set of loopback connections across reloads in this fixture.
+// The browser still connects through its separate TLS session.
+const upstream=new http.Agent({keepAlive:true,maxSockets:12,maxFreeSockets:6});
 const secure=https.createServer({
   key:readFileSync(join(folder,'test.key')),cert:readFileSync(join(folder,'test.pem'))
 },(req,res)=>{
   if (!transport.backend || req.headers.host!==host || !req.url.startsWith('/')) return res.writeHead(403).end();
   const forward=http.request({host:'127.0.0.1',port:transport.backend,path:req.url,method:req.method,
-    headers:{...req.headers,...served},agent:false},answer=>{
+    headers:{...req.headers,...served},agent:upstream},answer=>{
     res.writeHead(answer.statusCode,answer.headers);
     answer.pipe(res);
   });
   forward.on('error',()=>res.headersSent?res.destroy():res.writeHead(502).end());
-  res.once('close',()=>forward.destroy());
+  res.once('close',()=>{if (!res.writableFinished) forward.destroy();});
   req.pipe(forward);
 });
 const proxy=http.createServer((req,res)=>res.writeHead(403).end());
@@ -51,6 +54,7 @@ if (restartable) {
   // stays put while the host, transport and trust registry are replaced.
   for await (const input of createInterface({input:process.stdin})) {
     if (input!=='restart') throw Error('Unknown test command');
+    upstream.destroy();
     await app.close();
     if (transport.backend) throw Error('Previous route stayed open');
     transport=transportFixture();
@@ -66,4 +70,5 @@ if (restartable) {
 proxy.close();
 for (const socket of connections) socket.destroy();
 proxy.closeAllConnections();
+upstream.destroy();
 await app.close();

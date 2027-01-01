@@ -195,6 +195,19 @@ def failures(api, name):
     with fixture(api, name, inject=True) as (ctx, calls, pair, board, control):
         page = fresh(ctx)
         pair(page, 'auto')
+        # Keep interception enabled across these reloads. Removing the last
+        # route during navigation can stall Firefox. Each error still fires once.
+        pending = {}
+
+        def route_failure(route):
+            endpoint = route.request.url.removeprefix(SITE + '/api/')
+            response = pending.pop(endpoint, None)
+            if response is None:
+                route.continue_()
+            else:
+                response(route)
+
+        page.route(SITE + '/api/*', route_failure)
         # A rejected handshake must leave the library locked, even through
         # another reload. Only the user's explicit sign-in clears the pause.
         for endpoint, status, message in [('challenge', 401, 'session ended'), ('unlock', 403, 'owner'),
@@ -209,7 +222,8 @@ def failures(api, name):
                 else:
                     route.abort()
 
-            page.route('**/api/' + endpoint, reject, times=1)
+            assert not pending
+            pending[endpoint] = reject
             page.reload()
             expect(page.locator('#unlock'), f'{endpoint} {status} must require manual sign-in').to_be_visible()
             assert injected == [status]
@@ -241,7 +255,7 @@ def failures(api, name):
         page.locator('#unlock').click()
         expect(page.locator('.ml-open')).to_have_count(1)
         calls.clear()
-        page.route('**/api/session', lambda r: r.fulfill(status=403, json={}), times=1)
+        pending['session'] = lambda r: r.fulfill(status=403, json={})
         page.evaluate("dispatchEvent(new Event('focus'))")
         expect(page.locator('#unlock')).to_be_visible()
         expect(page.locator('.feedback')).to_contain_text('owner')
@@ -250,11 +264,13 @@ def failures(api, name):
         page.locator('#unlock').click()
         expect(page.locator('.ml-open')).to_have_count(1)
         # Even a lost logout response must remove the local device key.
-        page.route('**/api/logout', lambda r: r.abort(), times=1)
+        assert not pending
+        pending['logout'] = lambda r: r.abort()
         page.locator('[data-tab=account]').click()
         page.locator('#logout').click()
         expect(page.locator('.feedback')).to_contain_text('Revoke all devices')
         assert registration(page) is None
+        assert not pending
         page.reload()
         expect(page.locator('#code')).to_be_visible()
         assert auth(calls) == ['challenge', 'unlock', 'logout']
